@@ -1,0 +1,919 @@
+:root {
+    --bg-color: #121212;
+    --card-bg: #1e1e1e;
+    --text-primary: #ffffff;
+    --text-secondary: #aaaaaa;
+    --accent-color: #bb86fc;
+    --border-color: #333333;
+    --success-color: #03dac6;
+    --nav-height: 60px;
+}
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+body {
+    background-color: var(--bg-color);
+    color: var(--text-primary);
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    padding-bottom: calc(var(--nav-height) + 20px);
+}
+
+/* Loader */
+.loader {
+    border: 4px solid #333;
+    border-top: 4px solid var(--accent-color);
+    border-radius: 50%;
+    width: 40px;
+    height: 40px;
+    animation: spin 1s linear infinite;
+    margin: 0 auto;
+}
+
+@keyframes spin {
+    0% {
+        transform: rotate(0deg);
+    }
+
+    100% {
+        transform: rotate(360deg);
+    }
+}
+
+header {
+    padding: 15px;
+    background-color: var(--card-bg);
+    border-bottom: 1px solid var(--border-color);
+    text-align: center;
+}
+
+h1 {
+    font-size: 1.2rem;
+    font-weight: 600;
+}
+
+main {
+    padding: 10px;
+    max-width: 800px;
+    margin: 0 auto;
+}
+
+/* Sections/Tabs */
+section {
+    display: none;
+    animation: fadeIn 0.3s ease;
+}
+
+section.active {
+    display: block;
+}
+
+@keyframes fadeIn {
+    from {
+        opacity: 0;
+    }
+
+    to {
+        opacity: 1;
+    }
+}
+
+.feature-title {
+    margin: 15px 0 10px;
+    font-size: 1.1rem;
+    color: var(--accent-color);
+    border-left: 4px solid var(--accent-color);
+    padding-left: 10px;
+}
+
+/* Forms & Inputs */
+.input-group {
+    margin-bottom: 15px;
+    background: var(--card-bg);
+    padding: 15px;
+    border-radius: 8px;
+}
+
+label {
+    display: block;
+    margin-bottom: 5px;
+    color: var(--text-secondary);
+    font-size: 0.9rem;
+}
+
+.monster-selector-row {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    justify-content: space-between;
+}
+
+.monster-btn {
+    width: 60px;
+    height: 60px;
+    border: 1px solid var(--border-color);
+    background: #2a2a2a;
+    border-radius: 8px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: 0.6rem;
+    color: var(--text-secondary);
+    overflow: hidden;
+}
+
+.monster-btn img {
+    width: 32px;
+    height: 32px;
+    object-fit: contain;
+    margin-bottom: 2px;
+}
+
+.monster-btn.placeholder::before {
+    content: '?';
+    font-size: 1.5rem;
+    color: #555;
+}
+
+input[type="range"] {
+    width: 100%;
+    margin: 10px 0;
+}
+
+input[type="number"] {
+    width: 100%;
+    padding: 10px;
+    background: #2a2a2a;
+    border: 1px solid var(--border-color);
+    color: white;
+    border-radius: 4px;
+}
+
+button.action-btn {
+    width: 100%;
+    padding: 12px;
+    background: var(--accent-color);
+    color: #000;
+    border: none;
+    border-radius: 4px;
+    font-weight: bold;
+    cursor: pointer;
+    font-size: 1rem;
+    margin-top: 10px;
+}
+
+button.action-btn:active {
+    opacity: 0.8;
+}
+
+/* Results Grid */
+.result-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 5px;
+    margin-top: 15px;
+}
+
+/* Centered Row for Matching Mode */
+.centered-flex {
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+    align-items: center;
+    margin-bottom: 10px;
+}
+
+.fixed-slot {
+    width: 90px;
+    flex-shrink: 0;
+}
+
+.mini-action-btn {
+    background: var(--accent-color);
+    color: #000;
+    font-weight: bold;
+    border: none;
+    padding: 8px 16px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 0.8rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.mini-action-btn:hover {
+    opacity: 0.8;
+}
+
+.result-card {
+    background: var(--card-bg);
+    padding: 2px;
+    border-radius: 5px;
+    text-align: center;
+    font-size: 0.5rem;
+    /* Reduced from 0.55rem */
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 90px;
+}
+
+.result-card img {
+    width: 30px;
+    height: 30px;
+    object-fit: contain;
+}
+
+.result-score {
+    font-weight: bold;
+    color: var(--accent-color);
+}
+
+.result-symbol {
+    font-size: 1.2rem;
+}
+
+/* Navigation */
+.bottom-nav {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    background: var(--card-bg);
+    border-top: 1px solid var(--border-color);
+    display: flex;
+    justify-content: space-around;
+    align-items: center;
+    padding-top: 8px;
+    /* Slightly more top padding */
+    padding-bottom: calc(10px + env(safe-area-inset-bottom));
+    /* Ensure minimum padding + safe area */
+    z-index: 100;
+}
+
+.nav-item {
+    color: var(--text-secondary);
+    text-decoration: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    font-size: 0.7rem;
+    gap: 4px;
+    width: 25%;
+    padding: 5px;
+    cursor: pointer;
+}
+
+.nav-item.active {
+    color: var(--accent-color);
+    padding-bottom: 2px;
+    border-bottom: 2px solid var(--accent-color);
+}
+
+.nav-icon {
+    font-size: 1.2rem;
+}
+
+/* Modal */
+.modal {
+    display: none;
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(0, 0, 0, 0.8);
+    z-index: 1000;
+    align-items: center;
+    justify-content: center;
+}
+
+.modal.open {
+    display: flex;
+}
+
+.modal-content {
+    background: var(--card-bg);
+    width: 95%;
+    max-width: 500px;
+    max-height: 80vh;
+    border-radius: 10px;
+    padding: 20px;
+    overflow-y: auto;
+}
+
+.modal-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 8px;
+}
+
+.modal-item {
+    background: #2a2a2a;
+    aspect-ratio: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    border-radius: 5px;
+    cursor: pointer;
+    font-size: 0.6rem;
+    text-align: center;
+    gap: 5px;
+}
+
+.modal-item:hover {
+    background: var(--border-color);
+}
+
+.modal-close {
+    margin-top: 15px;
+    width: 100%;
+    padding: 10px;
+    background: #333;
+    color: white;
+    border: none;
+    border-radius: 5px;
+    cursor: pointer;
+}
+
+/* Iframe Container */
+.iframe-container {
+    width: 100%;
+    height: 85vh;
+    /* Full vertical size minus some buffer */
+    margin-bottom: 20px;
+    background: #000;
+    position: relative;
+    /* For floating button */
+}
+
+.floating-scroll-btn {
+    position: absolute;
+    top: 5px;
+    right: 20px;
+    z-index: 10;
+    padding: 5px 10px;
+    background: var(--accent-color);
+    color: #000;
+    font-weight: bold;
+    border-radius: 50px;
+    border: none;
+    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.5);
+    cursor: pointer;
+    font-size: 0.75rem;
+    transition: transform 0.2s;
+    text-decoration: none;
+    /* In case it is an <a> */
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.save-img-btn {
+    margin-top: 15px;
+    background-color: #333;
+    color: #fff;
+    border: 1px solid #555;
+    padding: 8px 16px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 0.8rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.save-img-btn:hover {
+    background-color: #444;
+}
+
+.floating-scroll-btn:hover {
+    transform: scale(1.05);
+}
+
+.floating-scroll-btn:active {
+    transform: scale(0.95);
+}
+
+iframe {
+    width: 100%;
+    height: 100%;
+    border: none;
+}
+
+/* Parent Grid 2x3 */
+.parent-grid-row {
+    display: grid;
+    grid-template-columns: 80px 1fr 1fr 1fr;
+    /* Label + 3 Slots */
+    gap: 10px;
+    align-items: center;
+    margin-bottom: 10px;
+}
+
+.parent-label {
+    font-weight: bold;
+    color: var(--accent-color);
+    font-size: 0.9rem;
+    text-align: right;
+    padding-right: 10px;
+}
+
+.monster-btn.large {
+    width: 100%;
+    height: 80px;
+    font-size: 0.73rem;
+}
+
+.monster-btn.large img {
+    width: 40px;
+    height: 40px;
+}
+
+/* 2x3 Result Card */
+.result-card-2x3 {
+    background: var(--card-bg);
+    padding: 15px;
+    border-radius: 8px;
+    margin-top: 15px;
+    border: 1px solid var(--border-color);
+}
+
+.result-header {
+    text-align: center;
+    margin-bottom: 10px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #333;
+}
+
+.result-parents-grid {
+    display: grid;
+    grid-template-columns: 70px 1fr 1fr 1fr;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 8px;
+}
+
+.mini-card {
+    background: #2a2a2a;
+    border: 1px solid #444;
+    border-radius: 5px;
+    padding: 5px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    font-size: 0.5rem;
+    height: 100%;
+    justify-content: center;
+}
+
+.mini-card img {
+    width: 25px;
+    height: 25px;
+    margin-bottom: 3px;
+}
+
+/* Excluded List Small Icons */
+.excluded-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 5px;
+    min-height: 20px;
+}
+
+.excluded-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 3px;
+    opacity: 0.6;
+    border: 1px solid #555;
+    background: #000;
+}
+
+@media (min-width: 768px) {
+    .parent-grid-row {
+        grid-template-columns: 80px 90px 90px 90px;
+        justify-content: center;
+    }
+}
+
+/* Sub Tabs */
+.sub-tabs {
+    display: flex;
+    justify-content: center;
+    margin-bottom: 20px;
+    background: #333;
+    border-radius: 8px;
+    padding: 2px;
+}
+
+.sub-tab {
+    flex: 1;
+    text-align: center;
+    padding: 8px;
+    cursor: pointer;
+    border-radius: 6px;
+    font-size: 0.9rem;
+    color: #aaa;
+    transition: all 0.2s;
+}
+
+.sub-tab.active {
+    background: var(--accent-color);
+    color: #000;
+    font-weight: bold;
+}
+
+.result-card.designated-highlight {
+    border: 2px solid var(--accent-color);
+    background: rgba(187, 134, 252, 0.1);
+}
+
+
+
+/* Group Buttons */
+.group-btn {
+    flex: 1 0 30%;
+    margin-top: 5px;
+    font-size: 0.8rem;
+    padding: 8px;
+    background: #444;
+}
+
+/* Feature 5: Data / Matrix */
+.matrix-container {
+    overflow: auto;
+    max-height: 70vh;
+    border: 1px solid #333;
+    position: relative;
+    background: #1e1e1e;
+}
+
+.matrix-table {
+    border-collapse: collapse;
+    font-size: 0.7rem;
+    width: 100%;
+    text-align: center;
+}
+
+.matrix-table th,
+.matrix-table td {
+    border: 1px solid #333;
+    padding: 4px;
+    min-width: 40px;
+}
+
+.matrix-table th {
+    background-color: #2a2a2a;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    color: var(--accent-color);
+}
+
+.matrix-table .row-header {
+    position: sticky;
+    left: 0;
+    background-color: #2a2a2a;
+    z-index: 11;
+    color: var(--accent-color);
+}
+
+.matrix-table th.corner {
+    top: 0;
+    left: 0;
+    z-index: 12;
+}
+
+.matrix-cell {
+    cursor: pointer;
+}
+
+.matrix-cell:hover {
+    background-color: #333;
+}
+
+.diff-val {
+    display: block;
+    font-size: 0.6rem;
+    color: #03dac6;
+    /* Success color for +? or just distinct */
+}
+
+.diff-val.neg {
+    color: #cf6679;
+    /* Error color */
+}
+
+/* Patch Overlay */
+#patch-overlay {
+    position: fixed;
+    top: 60px;
+    /* Below nav? No, prompt says top-left overlay */
+    left: 10px;
+    top: 10px;
+    z-index: 2000;
+    background: rgba(0, 0, 0, 0.6);
+    backdrop-filter: blur(4px);
+    padding: 8px;
+    border-radius: 8px;
+    border: 1px solid #444;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.8rem;
+    transition: opacity 0.3s;
+}
+
+.patch-toggle-switch {
+    width: 36px;
+    height: 20px;
+    background: #555;
+    border-radius: 20px;
+    position: relative;
+    cursor: pointer;
+}
+
+.patch-toggle-switch::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    background: white;
+    border-radius: 50%;
+    transition: transform 0.2s;
+}
+
+.patch-toggle-switch.on {
+    background: var(--accent-color);
+}
+
+.patch-toggle-switch.on::after {
+    transform: translateX(16px);
+}
+
+/* Active Patch Glow */
+body.patch-active {
+    box-shadow: inset 0 0 20px rgba(187, 134, 252, 0.3);
+    /* Purple glow inside viewport */
+    /* To make it work on body, might need min-height 100vh and proper box-sizing */
+}
+
+/* Ensure body covers viewport for glow */
+body {
+    min-height: 100vh;
+}
+
+/* Improvements: Collapsible Iframe & Sliders */
+.iframe-details {
+    margin-bottom: 20px;
+    background: var(--card-bg);
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid var(--border-color);
+}
+
+.iframe-summary {
+    padding: 15px;
+    background: var(--card-bg);
+    border-bottom: 1px solid var(--border-color);
+    cursor: pointer;
+    font-weight: bold;
+    color: var(--accent-color);
+    text-align: center;
+    list-style: none;
+    user-select: none;
+}
+
+.iframe-summary::-webkit-details-marker {
+    display: none;
+}
+
+.iframe-summary:hover {
+    background: #2a2a2a;
+}
+
+/* When open, remove bottom border of wrapper if desired, currently keeps border */
+.iframe-details[open] .iframe-summary {
+    border-bottom: 1px solid var(--border-color);
+}
+
+.iframe-details[open] .iframe-container {
+    height: 85vh;
+    margin-bottom: 0;
+    border: none;
+    /* container border removal if any */
+}
+
+/* Slider Controls */
+.slider-container {
+    margin-top: 15px;
+}
+
+.slider-wrapper {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.slider-wrapper input[type="range"] {
+    flex: 1;
+    margin: 0;
+}
+
+.adjust-btn {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: none;
+    background: var(--accent-color);
+    color: #000;
+    font-weight: bold;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1rem;
+    flex-shrink: 0;
+    user-select: none;
+    border-radius: 4px;
+}
+
+.adjust-btn:hover {
+    opacity: 0.8;
+}
+
+.adjust-btn:active {
+    transform: scale(0.95);
+}
+
+.slider-track-container {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    /* Ensure input takes full width */
+}
+
+/* Slider Markers */
+.slider-markers {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.65rem;
+    color: #666;
+    margin-top: -5px;
+    padding: 0 10px;
+    /* Aligned with estimated thumb radius/inset */
+    position: relative;
+    height: 15px;
+}
+
+/* Clear old commented out block and duplicate class */
+.marker-label {
+    position: absolute;
+    transform: translateX(-50%);
+    text-align: center;
+    top: 0;
+}
+
+.marker-label::before {
+    content: '|';
+    display: block;
+    font-size: 0.6rem;
+    color: #444;
+    margin-bottom: -2px;
+}
+
+/* Segment Control */
+.segment-control {
+    display: flex;
+    background: #333;
+    border-radius: 4px;
+    padding: 2px;
+    margin-left: 10px;
+}
+
+.segment-item {
+    padding: 2px 10px;
+    cursor: pointer;
+    font-size: 0.75rem;
+    color: #aaa;
+    border-radius: 3px;
+    user-select: none;
+    transition: background 0.2s, color 0.2s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.segment-item.active {
+    background: var(--accent-color);
+    color: #000;
+    font-weight: bold;
+}
+
+/* --- オーラ一括ボタン --- */
+.aura-btn {
+    padding: 5px 12px;
+    border: none;
+    border-radius: 4px;
+    color: #fff;
+    font-weight: bold;
+    font-size: 0.85rem;
+    cursor: pointer;
+    min-width: 36px;
+    transition: opacity 0.15s, transform 0.1s;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.6);
+    box-shadow: 0 2px 4px rgba(0,0,0,0.4);
+}
+
+.aura-btn:hover {
+    opacity: 0.85;
+    transform: translateY(-1px);
+}
+
+.aura-btn:active {
+    opacity: 0.7;
+    transform: scale(0.96);
+}
+
+/* --- 血統データテーブル --- */
+.bloodline-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.78rem;
+    background: var(--card-bg);
+}
+
+.bloodline-table thead tr {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: #2a2a2a;
+}
+
+.bloodline-table th,
+.bloodline-table td {
+    border: 1px solid #333;
+    padding: 5px 4px;
+    text-align: center;
+    vertical-align: middle;
+}
+
+.bloodline-name-col {
+    text-align: left !important;
+    min-width: 90px;
+    color: var(--text-secondary);
+    font-weight: bold;
+    background: #2a2a2a;
+    position: sticky;
+    left: 0;
+    z-index: 5;
+}
+
+.bloodline-aura-col {
+    min-width: 38px;
+    font-weight: bold;
+}
+
+.bloodline-name-cell {
+    text-align: left !important;
+    padding: 4px 6px;
+    color: var(--text-primary);
+    font-size: 0.75rem;
+    background: #1e1e1e;
+    position: sticky;
+    left: 0;
+    z-index: 4;
+}
+
+.bloodline-check-cell {
+    padding: 4px;
+}
+
+.bloodline-checkbox {
+    width: 16px;
+    height: 16px;
+    cursor: pointer;
+    accent-color: var(--accent-color);
+}
+
+.noble-check {
+    accent-color: var(--accent-color);
+}
+
+/* 血統テーブルの行ホバー */
+.bloodline-table tbody tr:hover td {
+    background: rgba(187, 134, 252, 0.07);
+}
