@@ -1117,6 +1117,34 @@ button.action-btn:disabled {
     color: #666;
 }
 
+/* 未所持を探索に使わないとき */
+.owned-list.unowned.rental-off .owned-icon {
+    opacity: 0.25;
+}
+
+.rental-toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+    font-size: 0.85rem;
+    color: var(--text-primary);
+    cursor: pointer;
+}
+
+.rental-toggle input {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+    cursor: pointer;
+    accent-color: var(--accent-color);
+}
+
+.rental-toggle small {
+    color: #888;
+    font-size: 0.75rem;
+}
+
 /* 所持設定モーダル・モンスター選択 (ノーブルのみ) の所持状況 */
 .modal-item.is-owned {
     border: 2px solid var(--accent-color);

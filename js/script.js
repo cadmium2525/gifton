@@ -17,6 +17,8 @@ let searchChildren = { lin: new Set(), ns: new Set() };
 
 // 高潔探索: 所持しているノーブル (血統ごと)
 let ownedNobleMonsters = new Set();
+// 高潔探索: 祖父母に未所持 (レンタル) を使うか
+let nobleUseRental = true;
 
 // 系統探索: 父親側・母親側の除外
 let excludedFatherMonsters = new Set(); // 父親側除外
@@ -185,13 +187,16 @@ function getNobleMonsters() {
 }
 
 // 高潔探索の候補と制約
+//   レンタルを使う  : 祖父母はノーブル全体から、各側2体のうち1体まで未所持
+//   レンタルを使わない: 祖父母も所持ノーブルのみ
 function getNobleSearchPool() {
     const nobles = getNobleMonsters();
     const owned = nobles.filter(id => ownedNobleMonsters.has(id));
     const unowned = new Set(nobles.filter(id => !ownedNobleMonsters.has(id)));
-    // 祖父母は各側2体のうち1体まで未所持 (レンタル)
-    const rentalFilter = (a, b) => !(unowned.has(a) && unowned.has(b));
-    return { nobles, owned, unowned, rentalFilter };
+    const useRental = nobleUseRental;
+    const grandparents = useRental ? nobles : owned;
+    const rentalFilter = useRental ? (a, b) => !(unowned.has(a) && unowned.has(b)) : undefined;
+    return { nobles, owned, unowned, useRental, grandparents, rentalFilter };
 }
 
 // --- 探索条件 ---
@@ -222,10 +227,10 @@ function buildSearchSpec(tab) {
         const pool = getNobleSearchPool();
         return {
             candidates: {
-                f: pick('f', pool.owned), ff: pick('ff', pool.nobles), fm: pick('fm', pool.nobles),
-                m: pick('m', pool.owned), mf: pick('mf', pool.nobles), mm: pick('mm', pool.nobles)
+                f: pick('f', pool.owned), ff: pick('ff', pool.grandparents), fm: pick('fm', pool.grandparents),
+                m: pick('m', pool.owned), mf: pick('mf', pool.grandparents), mm: pick('mm', pool.grandparents)
             },
-            pairFilter: { father: pool.rentalFilter, mother: pool.rentalFilter },
+            pairFilter: pool.rentalFilter ? { father: pool.rentalFilter, mother: pool.rentalFilter } : null,
             rentalSet: pool.unowned
         };
     }
@@ -255,6 +260,9 @@ function validateNobleSearch() {
         }
         if ((key === 'f' || key === 'm') && pool.unowned.has(id)) {
             return `${SLOT_LABELS[key]}（${MONSTER_NAMES[id]}）は未所持です。\n父母には所持しているノーブルだけを使えます。`;
+        }
+        if (!pool.useRental && pool.unowned.has(id)) {
+            return `${SLOT_LABELS[key]}（${MONSTER_NAMES[id]}）は未所持です。\n「レンタルを使用する」がオフのため、祖父母にも所持しているノーブルだけを使えます。`;
         }
     }
     for (const [side, a, b] of [['父親側', 'ff', 'fm'], ['母親側', 'mf', 'mm']]) {
@@ -546,9 +554,24 @@ function renderOwnedModal() {
     }).join('');
 }
 
+// 「レンタルを使用する」の切り替え
+function setNobleUseRental(checked) {
+    nobleUseRental = !!checked;
+    saveToLocalStorage();
+    updateOwnedNobleUI();
+}
+
 // 高潔探索画面の所持状況の表示を更新
 function updateOwnedNobleUI() {
     const pool = getNobleSearchPool();
+    const rentalBox = document.getElementById('ns-use-rental');
+    if (rentalBox) rentalBox.checked = pool.useRental;
+    const unownedLabel = document.getElementById('ns-unowned-label');
+    if (unownedLabel) {
+        unownedLabel.innerText = pool.useRental
+            ? '未所持（祖父母のレンタル候補）'
+            : '未所持（レンタルを使用しないため探索に使いません）';
+    }
     const countEl = document.getElementById('ns-owned-count');
     if (countEl) countEl.innerText = `所持 ${pool.owned.length}体 / 未所持 ${pool.unowned.size}体`;
     const icons = (ids) => ids.length
@@ -557,7 +580,10 @@ function updateOwnedNobleUI() {
     const ownedEl = document.getElementById('ns-owned-icons');
     if (ownedEl) ownedEl.innerHTML = icons(pool.owned);
     const unownedEl = document.getElementById('ns-unowned-icons');
-    if (unownedEl) unownedEl.innerHTML = icons(Array.from(pool.unowned));
+    if (unownedEl) {
+        unownedEl.innerHTML = icons(Array.from(pool.unowned));
+        unownedEl.classList.toggle('rental-off', !pool.useRental);
+    }
     updateSearchEstimate('ns');
 }
 
@@ -879,6 +905,7 @@ function saveToLocalStorage() {
         localStorage.setItem('mf_sim_lineage_children', JSON.stringify(Array.from(searchChildren.lin)));
         localStorage.setItem('mf_sim_noble_children', JSON.stringify(Array.from(searchChildren.ns)));
         localStorage.setItem('mf_sim_owned_nobles', JSON.stringify(Array.from(ownedNobleMonsters)));
+        localStorage.setItem('mf_sim_noble_use_rental', JSON.stringify(nobleUseRental));
         localStorage.setItem('mf_sim_excluded_father', JSON.stringify(Array.from(excludedFatherMonsters)));
         localStorage.setItem('mf_sim_excluded_mother', JSON.stringify(Array.from(excludedMotherMonsters)));
     } catch (e) {
@@ -930,6 +957,8 @@ function loadFromLocalStorage() {
     if (nobleChildren) searchChildren.ns = toIdSet(nobleChildren);
     const owned = readStoredJSON('mf_sim_owned_nobles');
     if (owned) ownedNobleMonsters = toIdSet(owned);
+    const useRental = readStoredJSON('mf_sim_noble_use_rental');
+    if (typeof useRental === 'boolean') nobleUseRental = useRental;
     const exFData = readStoredJSON('mf_sim_excluded_father');
     if (exFData) excludedFatherMonsters = toIdSet(exFData);
     const exMData = readStoredJSON('mf_sim_excluded_mother');

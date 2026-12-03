@@ -13,7 +13,7 @@
     <meta name="theme-color" content="#121212">
 
     <title>LMF ギフトンツール</title>
-    <link rel="stylesheet" href="css/style.css?v=5">
+    <link rel="stylesheet" href="css/style.css?v=6">
     <style>
         html {
             touch-action: manipulation;
@@ -288,7 +288,7 @@
         <!-- Feature 3: 高潔探索 (ノーブルだけ・所持状況を考慮) -->
         <section id="tab-noble">
             <div class="feature-title">高潔探索</div>
-            <div class="feature-lead">ノーブルだけで、実際に作れる系統を探索します。父母は所持しているノーブル、祖父母は父親側・母親側それぞれ1体まで未所持（レンタル）を使えます。</div>
+            <div class="feature-lead">ノーブルだけで、実際に作れる系統を探索します。父母は所持しているノーブルを使います。「レンタルを使用する」がオンなら、祖父母に父親側・母親側それぞれ1体まで未所持（レンタル）も使えます。</div>
 
             <div class="input-group">
                 <div style="display:flex; justify-content:space-between; align-items:center;">
@@ -335,9 +335,13 @@
                         onclick="openOwnedModal()">設定を開く</button>
                     <div id="ns-owned-count" style="font-size:0.8rem; color:#aaa;">所持 0体 / 未所持 0体</div>
                 </div>
+                <label class="rental-toggle">
+                    <input type="checkbox" id="ns-use-rental" checked onchange="setNobleUseRental(this.checked)">
+                    <span>レンタルを使用する<small>（祖父母に各側1体まで未所持を使う）</small></span>
+                </label>
                 <div class="owned-list-label">所持（父母・祖父母に使用）</div>
                 <div id="ns-owned-icons" class="excluded-list owned-list"></div>
-                <div class="owned-list-label">未所持（祖父母のレンタル候補）</div>
+                <div id="ns-unowned-label" class="owned-list-label">未所持（祖父母のレンタル候補）</div>
                 <div id="ns-unowned-icons" class="excluded-list owned-list unowned"></div>
             </div>
 
@@ -625,9 +629,9 @@
         </div>
     </div>
 
-    <script src="js/data.js?v=5"></script>
-    <script src="js/search-engine.js?v=5"></script>
-    <script src="js/script.js?v=5"></script>
+    <script src="js/data.js?v=6"></script>
+    <script src="js/search-engine.js?v=6"></script>
+    <script src="js/script.js?v=6"></script>
 </body>
 
 </html>
