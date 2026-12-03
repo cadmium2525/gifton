@@ -1859,6 +1859,13 @@ function copyDetailExclusionToOtherSide() {
 
 let currentBloodlineData = {};
 
+// デフォルトのノーブルを追加したときは版を上げ、追加分を記録する。
+// 保存済みの血統データ (データタブで編集した人) にも、追加分を一度だけ反映する
+const BLOODLINE_DEFAULTS_VERSION = 2;
+const NOBLES_ADDED_IN_VERSION = {
+    2: ['カワズモー', 'ガリ', 'グジラ']
+};
+
 function initBloodlineData() {
     // デフォルトデータをクローン
     if (typeof structuredClone === 'function') {
@@ -1868,22 +1875,42 @@ function initBloodlineData() {
     }
 
     // 保存済みデータをロード
-    const saved = localStorage.getItem('mf_bloodline_data');
-    if (saved) {
-        try {
-            const parsed = JSON.parse(saved);
-            // マージ（血統追加に対応）
-            for (let name in parsed) {
-                if (currentBloodlineData[name]) {
-                    currentBloodlineData[name] = parsed[name];
-                }
+    const parsed = readStoredJSON('mf_bloodline_data');
+    const hasSaved = !!parsed && typeof parsed === 'object';
+    if (hasSaved) {
+        // マージ（血統追加に対応）。真偽値の項目だけを反映する
+        for (let name in parsed) {
+            const entry = parsed[name];
+            if (!currentBloodlineData[name] || !entry || typeof entry !== 'object') continue;
+            for (const label of AURA_LABELS) {
+                if (typeof entry[label] === 'boolean') currentBloodlineData[name][label] = entry[label];
             }
-        } catch (e) { console.error(e); }
+        }
     }
+
+    // 前の版のデフォルトで保存されたデータに、その後追加されたノーブルを反映
+    try {
+        const savedVersion = Number(localStorage.getItem('mf_bloodline_defaults_version')) || 1;
+        if (savedVersion < BLOODLINE_DEFAULTS_VERSION) {
+            if (hasSaved) {
+                for (let v = savedVersion + 1; v <= BLOODLINE_DEFAULTS_VERSION; v++) {
+                    (NOBLES_ADDED_IN_VERSION[v] || []).forEach(name => {
+                        if (currentBloodlineData[name]) currentBloodlineData[name]['ノーブル'] = true;
+                    });
+                }
+                saveBloodlineData();
+            }
+            localStorage.setItem('mf_bloodline_defaults_version', String(BLOODLINE_DEFAULTS_VERSION));
+        }
+    } catch (e) { console.error(e); }
 }
 
 function saveBloodlineData() {
-    localStorage.setItem('mf_bloodline_data', JSON.stringify(currentBloodlineData));
+    try {
+        localStorage.setItem('mf_bloodline_data', JSON.stringify(currentBloodlineData));
+    } catch (e) {
+        console.error(e); // ストレージが使えない環境でも動作は継続
+    }
 }
 
 function renderBloodlineDataTable() {
