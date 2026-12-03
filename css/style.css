@@ -917,3 +917,54 @@ body {
 .bloodline-table tbody tr:hover td {
     background: rgba(187, 134, 252, 0.07);
 }
+/* 汎用探索: 探索空間の目安・進捗・状態表示 */
+.search-space-note {
+    margin-top: 10px;
+    font-size: 0.75rem;
+    color: #888;
+    text-align: center;
+    min-height: 1em;
+}
+
+button.action-btn:disabled {
+    opacity: 0.5;
+    cursor: wait;
+}
+
+.progress-track {
+    max-width: 300px;
+    height: 6px;
+    margin: 10px auto 0;
+    background: #333;
+    border-radius: 3px;
+    overflow: hidden;
+}
+
+.progress-bar {
+    width: 0;
+    height: 100%;
+    background: var(--accent-color);
+    transition: width 0.1s linear;
+}
+
+.cancel-btn {
+    margin-top: 12px;
+    padding: 6px 20px;
+    background: #553333;
+    color: #eee;
+    border: none;
+    border-radius: 4px;
+    font-size: 0.85rem;
+    cursor: pointer;
+}
+
+.search-status {
+    margin: 15px 0 5px;
+    font-size: 0.8rem;
+    color: #888;
+    text-align: center;
+}
+
+.search-status.warn {
+    color: #ffb74d;
+}

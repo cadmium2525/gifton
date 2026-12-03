@@ -41,7 +41,17 @@ document.addEventListener('DOMContentLoaded', () => {
     initPatchSystem(); // Initialize Data/Patch System
     initNobleData();
     initBloodlineData(); // 血統データ初期化
+    syncGeneralSearchForm();
 });
+
+// ブラウザがリロード時に復元したフォーム状態と内部状態を揃える
+function syncGeneralSearchForm() {
+    toggleTargetMode();
+    const targetSlider = document.getElementById('gen-target-val');
+    const targetDisp = document.getElementById('gen-target-val-disp');
+    if (targetSlider && targetDisp) targetDisp.innerText = targetSlider.value;
+    updateGenSearchEstimate();
+}
 
 function syncSliderLabels() {
     const s3 = document.getElementById('secret3');
@@ -128,6 +138,50 @@ function runGiftSearch() {
     }
 }
 
+// --- 共通: 探索ヘルパー ---
+
+// 除外セットに含まれないモンスターIDの一覧
+function getValidMonsters(excludedSet) {
+    const list = [];
+    for (let i = 0; i < MONSTER_NAMES.length; i++) {
+        if (!excludedSet || !excludedSet.has(i)) list.push(i);
+    }
+    return list;
+}
+
+// 探索用に相性表を複製 (探索中にパッチを切り替えても結果が混ざらないように)
+function snapshotMatrix() {
+    return COMPATIBILITY_MATRIX.map(row => row.slice());
+}
+
+// 育成モンスター1体に対する上位N件を厳密に求める
+// (祖父/祖母を入れ替えただけの重複組合せは除く)
+// candidates: { f, ff, fm, m, mf, mm } 各枠の候補ID配列 (固定枠は要素1つ)
+function searchSingleChildTop(childId, candidates, limit) {
+    const top = LineageSearch.createSearch({
+        matrix: snapshotMatrix(),
+        children: [childId],
+        mode: 'min',
+        candidates: candidates,
+        limit: limit || 10
+    }).runToCompletion();
+    return top.items.map(e => ({
+        f: e.f, ff: e.ff, fm: e.fm,
+        m: e.m, mf: e.mf, mm: e.mm,
+        child: childId,
+        rawScore: e.p
+    }));
+}
+
+// 大きな数を「万・億・兆」で表示
+function formatJapaneseCount(n) {
+    const fmt = (v) => (Math.round(v * 10) / 10).toString();
+    if (n >= 1e12) return fmt(n / 1e12) + '兆';
+    if (n >= 1e8) return fmt(n / 1e8) + '億';
+    if (n >= 1e4) return fmt(n / 1e4) + '万';
+    return String(n);
+}
+
 // --- Feature 2: Optimization ---
 function runOptimization() {
     const childId = selectedMonsters.opt_child;
@@ -138,93 +192,16 @@ function runOptimization() {
         return;
     }
 
-    // Filtered Monster Indices
-    const validMonsters = [];
-    for (let i = 0; i < MONSTER_NAMES.length; i++) {
-        if (!excludedMonsters.has(i)) validMonsters.push(i);
-    }
+    const valid = getValidMonsters(excludedMonsters);
+    const topCombos = searchSingleChildTop(childId, {
+        f: valid, ff: valid, fm: valid,
+        m: valid, mf: valid, mm: valid
+    });
 
-    let bestP = [];
-    let bestM = [];
-
-    // Pool size for grandparents
-    const GP_POOL_SIZE = 5;
-
-    for (let i of validMonsters) {
-        // Calculate GPs for Parent side
-        let gpCandidates = [];
-        for (let gp of validMonsters) {
-            let val = Math.min(getComb(i, gp), getComb(childId, gp));
-            gpCandidates.push({ id: gp, score: val });
-        }
-        // Sort distinct GPs by score desc
-        gpCandidates.sort((a, b) => b.score - a.score);
-        // Keep top N
-        let topGPs = gpCandidates.slice(0, GP_POOL_SIZE);
-
-        if (topGPs.length === 0) continue;
-
-        // Generate Top Tuples (GP1, GP2)
-        // Permutate Top GPs (5x5 = 25) to allow distinct grandparents
-        let tuples = [];
-        let base = getComb(childId, i);
-
-        for (let g1 of topGPs) {
-            for (let g2 of topGPs) {
-                tuples.push({
-                    gp1: g1.id,
-                    gp2: g2.id,
-                    score: g1.score + g2.score
-                });
-            }
-        }
-        // Sort tuples, keep Top N
-        tuples.sort((a, b) => b.score - a.score);
-        let bestTuples = tuples.slice(0, GP_POOL_SIZE);
-
-        // Store
-        bestP.push({ id: i, baseScore: base, tuples: bestTuples });
-        bestM.push({ id: i, baseScore: base, tuples: bestTuples });
-    }
-
-    // Collect all candidates
-    let allCandidates = [];
-
-    // Optimization: To avoid 400*400*25 loop freezing UI, we could sort bestP/bestM by their 'best potential' first?
-    // But we need exhaustive search for top 10.
-    // 400*400*25 = 4M. Should be fine.
-
-    for (let p of bestP) {
-        for (let m of bestM) {
-            let fmScore = getComb(p.id, m.id);
-            let baseTotal = p.baseScore + m.baseScore + fmScore + 224;
-
-            // Iterate through top Tuples for both
-            for (let t1 of p.tuples) {
-                for (let t2 of m.tuples) {
-                    let total = baseTotal + t1.score + t2.score;
-
-                    allCandidates.push({
-                        f: p.id, ff: t1.gp1, fm: t1.gp2,
-                        m: m.id, mf: t2.gp1, mm: t2.gp2,
-                        child: childId,
-                        rawScore: total
-                    });
-                }
-            }
-        }
-    }
-
-    if (allCandidates.length === 0) {
+    if (topCombos.length === 0) {
         alert("有効な結果が見つかりませんでした (除外リストを確認してください)");
         return;
     }
-
-    // Sort descending
-    allCandidates.sort((a, b) => b.rawScore - a.rawScore);
-
-    // Top 10
-    const topCombos = allCandidates.slice(0, 10);
 
     renderTabbedResults('opt-results', topCombos, targetSymbolScore);
 }
@@ -237,519 +214,204 @@ function runReverseOpt() {
         return;
     }
 
-    const slots = {
-        f: selectedMonsters.rev_f,
-        ff: selectedMonsters.rev_ff,
-        fm: selectedMonsters.rev_fm,
-        m: selectedMonsters.rev_m,
-        mf: selectedMonsters.rev_mf,
-        mm: selectedMonsters.rev_mm
-    };
+    // 固定枠はその1体、空欄枠は除外されていない全モンスターが候補
+    const valid = getValidMonsters(excludedMonsters);
+    const pick = (id) => (id !== null ? [id] : valid);
 
-    const validMonsters = [];
-    for (let i = 0; i < MONSTER_NAMES.length; i++) {
-        if (!excludedMonsters.has(i)) validMonsters.push(i);
-    }
+    const topCombos = searchSingleChildTop(childId, {
+        f: pick(selectedMonsters.rev_f),
+        ff: pick(selectedMonsters.rev_ff),
+        fm: pick(selectedMonsters.rev_fm),
+        m: pick(selectedMonsters.rev_m),
+        mf: pick(selectedMonsters.rev_mf),
+        mm: pick(selectedMonsters.rev_mm)
+    });
 
-    // Config: How many candidates to keep per parent-slot
-    const GP_POOL_SIZE = 5;
-
-    function getBestUnit(isMother) {
-        let p = isMother ? slots.m : slots.f;
-        let gp1 = isMother ? slots.mf : slots.ff;
-        let gp2 = isMother ? slots.mm : slots.fm;
-
-        let candidates = [];
-        let pList = (p !== null) ? [p] : validMonsters;
-
-        for (let i of pList) {
-            if (p === null && excludedMonsters.has(i)) continue;
-
-            // Get Top GP1s
-            let gp1List = (gp1 !== null) ? [gp1] : validMonsters;
-            let gp1Candidates = [];
-            for (let g of gp1List) {
-                let val = Math.min(getComb(i, g), getComb(childId, g));
-                gp1Candidates.push({ id: g, score: val });
-            }
-            gp1Candidates.sort((a, b) => b.score - a.score);
-            let topGP1 = gp1Candidates.slice(0, GP_POOL_SIZE);
-
-            // Get Top GP2s
-            let gp2List = (gp2 !== null) ? [gp2] : validMonsters;
-            let gp2Candidates = [];
-            for (let g of gp2List) {
-                let val = Math.min(getComb(i, g), getComb(childId, g));
-                gp2Candidates.push({ id: g, score: val });
-            }
-            gp2Candidates.sort((a, b) => b.score - a.score);
-            let topGP2 = gp2Candidates.slice(0, GP_POOL_SIZE);
-
-            if (topGP1.length === 0 || topGP2.length === 0) continue;
-
-            // Generate Top Tuples (GP1, GP2) for this Parent i
-            // We want the best 5 combinations of (GP1, GP2)
-            let parentTuples = [];
-            let base = getComb(childId, i);
-
-            for (let g1 of topGP1) {
-                for (let g2 of topGP2) {
-                    // Score = Base + GP1Score + GP2Score
-                    // Note: This does not check for GP1 != GP2 here, assuming game allows it or user checks conflicts.
-                    // But if we want to be safe against self-overlap:
-                    // if (g1.id === g2.id && gp1 === null && gp2 === null) continue; // Optional?
-                    // User request implies "don't miss optimal", allowing overlap might be optimal stat-wise but invalid rule-wise.
-                    // I will leave it open (allow overlap) to maximize finding high stats, user can exclude if needed.
-                    // Exception: If `excludedMonsters` handles it (already done).
-
-                    parentTuples.push({
-                        id: i,
-                        gp1: g1.id,
-                        gp2: g2.id,
-                        score: base + g1.score + g2.score
-                    });
-                }
-            }
-            // Sort tuples
-            parentTuples.sort((a, b) => b.score - a.score);
-
-            // Keep Top N tuples for this parent
-            // Pushing flattened candidates
-            candidates.push(...parentTuples.slice(0, GP_POOL_SIZE));
-        }
-        return candidates;
-    }
-
-    let pUnits = getBestUnit(false);
-    let mUnits = getBestUnit(true);
-
-    if (pUnits.length === 0 || mUnits.length === 0) {
+    if (topCombos.length === 0) {
         alert("探索候補が見つかりませんでした");
         return;
     }
 
-    // Optimization: Sort units globally by score to potentially trim tail?
-    // Not strictly needed if N is small (5). 400 * 5 = 2000 units.
-    // 2000 * 2000 = 4,000,000 iterations. OK.
-
-    let allCandidates = [];
-
-    for (let p of pUnits) {
-        for (let m of mUnits) {
-            let fmScore = getComb(p.id, m.id);
-            let total = p.score + m.score + fmScore + 224;
-
-            allCandidates.push({
-                f: p.id, ff: p.gp1, fm: p.gp2,
-                m: m.id, mf: m.gp1, mm: m.gp2,
-                child: childId,
-                rawScore: total
-            });
-        }
-    }
-
-    if (allCandidates.length === 0) {
-        alert("有効な結果が見つかりませんでした");
-        return;
-    }
-
-    // Sort
-    allCandidates.sort((a, b) => b.rawScore - a.rawScore);
-
-    // Top 10
-    const topCombos = allCandidates.slice(0, 10);
     const targetSymbolScore = Number(document.getElementById('target-symbol-rev').value);
-
     renderTabbedResults('rev-opt-results', topCombos, targetSymbolScore);
 }
 
 // --- Feature 4: General Search ---
-function runGeneralSearch() {
-    // Check mode
+// 祖父母から探索・マッチングモードとも、分枝限定法 (js/search-engine.js) で
+// 厳密な上位10件を求める。空欄枠の数に制限はなく、時間分割で実行するので
+// 画面は固まらず、途中で中止もできる。
+let activeGenSearch = null; // 実行中の汎用探索
+
+// 汎用探索の評価方法と評価対象の血統
+function getGeneralSearchObjective() {
+    const threshold = Number(document.getElementById('gen-target-val').value);
+    if (searchTargetMode === 'designated') {
+        // 血統指定: 対象血統の最低相性値 (最低保証) を最大化
+        return { mode: 'min', children: Array.from(targetBloodlines).sort((a, b) => a - b), threshold };
+    }
+    // 全血統: 目標相性値以上となる血統数を最大化
+    return { mode: 'count', children: MONSTER_NAMES.map((_, i) => i), threshold };
+}
+
+// 汎用探索の探索条件 (各枠の候補) を組み立てる
+function buildGeneralSearchSpecs() {
+    const valid = getValidMonsters(excludedMonsters);
+    const pick = (id) => (id !== null ? [id] : valid);
     const mode = document.getElementById('gen_mode').value;
+
     if (mode === 'matching') {
-        runMatchingSearch();
+        const p = selectedMonsters.gen_match_p;
+        const gp1 = selectedMonsters.gen_match_gp1;
+        const gp2 = selectedMonsters.gen_match_gp2;
+        if (p === null || gp1 === null || gp2 === null) {
+            return { error: "親・祖父・祖母の3体をすべて指定してください。" };
+        }
+        return {
+            specs: [
+                // 入力系統を父親側に置き、母親側を探索
+                { f: [p], ff: [gp1], fm: [gp2], m: valid, mf: valid, mm: valid },
+                // 入力系統を母親側に置き、父親側を探索
+                { f: valid, ff: valid, fm: valid, m: [p], mf: [gp1], mm: [gp2] }
+            ]
+        };
+    }
+
+    // 祖父母から探索: 親は常に探索、祖父母は空欄なら探索
+    return {
+        specs: [{
+            f: valid,
+            ff: pick(selectedMonsters.gen_ff),
+            fm: pick(selectedMonsters.gen_fm),
+            m: valid,
+            mf: pick(selectedMonsters.gen_mf),
+            mm: pick(selectedMonsters.gen_mm)
+        }]
+    };
+}
+
+// 総当たりした場合の組合せ数
+function estimateSearchSpace(specs) {
+    return specs.reduce((total, c) =>
+        total + c.f.length * c.m.length
+        * LineageSearch.countPairs(c.ff, c.fm)
+        * LineageSearch.countPairs(c.mf, c.mm), 0);
+}
+
+// 探索空間の目安を表示
+function updateGenSearchEstimate() {
+    const el = document.getElementById('gen-search-space');
+    if (!el || typeof LineageSearch === 'undefined') return;
+    const built = buildGeneralSearchSpecs();
+    if (built.error) {
+        el.innerText = '';
+        return;
+    }
+    const space = estimateSearchSpace(built.specs);
+    el.innerText = space > 0
+        ? `探索空間: ${space >= 1e4 ? '約' : ''}${formatJapaneseCount(space)}通り（枝刈りで厳密解を探索します）`
+        : '探索候補がありません（除外モンスターの設定を確認してください）';
+}
+
+// 実行中の汎用探索を止める (discard=true なら結果を表示しない)
+function cancelGeneralSearch(discard) {
+    const runner = activeGenSearch;
+    if (!runner) return;
+    runner.discard = !!discard;
+    runner.cancel();
+}
+
+function runGeneralSearch() {
+    if (activeGenSearch) return; // 実行中
+
+    const objective = getGeneralSearchObjective();
+    if (objective.mode === 'min' && objective.children.length === 0) {
+        alert("育成対象が選択されていません。「対象モンスターを選択」から血統を指定してください。");
         return;
     }
 
-    // Existing Grandparents Search Logic
-    const fixedIds = [selectedMonsters.gen_ff, selectedMonsters.gen_fm,
-    selectedMonsters.gen_mf, selectedMonsters.gen_mm];
-
-    // Count nulls
-    const nullCount = fixedIds.filter(x => x === null).length;
-
-    if (nullCount > 2) {
-        alert("空きスロットは2つまでにしてください（処理負荷のため）");
+    const built = buildGeneralSearchSpecs();
+    if (built.error) {
+        alert(built.error);
         return;
     }
 
-    const validMonsters = [];
-    for (let i = 0; i < MONSTER_NAMES.length; i++) {
-        if (!excludedMonsters.has(i)) validMonsters.push(i);
+    const matrix = snapshotMatrix();
+    const top = new LineageSearch.TopList(10);
+    const searches = built.specs.map(candidates => LineageSearch.createSearch({
+        matrix: matrix,
+        children: objective.children,
+        mode: objective.mode,
+        threshold: objective.threshold,
+        candidates: candidates,
+        top: top
+    }));
+    const space = searches.reduce((a, s) => a + s.searchSpace, 0);
+    if (space === 0) {
+        alert("探索候補がありません（除外モンスターの設定を確認してください）");
+        return;
     }
 
-    // UI: Show loading, hide previous results
     const loadingDiv = document.getElementById('gen-loading');
     const resultContainer = document.getElementById('gen-results');
-    loadingDiv.style.display = 'block';
+    const runBtn = document.getElementById('gen-run-btn');
+    const progressText = document.getElementById('gen-progress-text');
+    const progressBar = document.getElementById('gen-progress-bar');
+
+    resultContainer.className = '';
     resultContainer.innerHTML = '';
+    loadingDiv.style.display = 'block';
+    if (runBtn) runBtn.disabled = true;
 
-    // Defer execution to allow UI to render
-    setTimeout(() => {
-        let maxMinScore = -1;
-        let bestSolution = null;
-        let topCombos = [];
-
-        // Determine targets
-        let targets = null;
-        if (searchTargetMode === 'designated' && targetBloodlines.size > 0) {
-            targets = Array.from(targetBloodlines);
-        } else if (searchTargetMode === 'designated' && targetBloodlines.size === 0) {
-            // Fallback if empty
-            // alert('育成対象が選択されていません。全血統モードで実行します。');
-            targets = null;
+    const spaceText = formatJapaneseCount(space);
+    const setProgress = (ratio, elapsed) => {
+        const pct = Math.floor(ratio * 100);
+        if (progressBar) progressBar.style.width = `${pct}%`;
+        if (progressText) {
+            progressText.innerText = `探索中... ${pct}%（探索空間 ${spaceText}通り / ${(elapsed / 1000).toFixed(1)}秒）`;
         }
+    };
+    setProgress(0, 0);
 
-        // Helper to calculate score based on mode
-        const targetVal = Number(document.getElementById('gen-target-val').value);
+    const runner = LineageSearch.runChunked(searches, { onProgress: setProgress });
+    activeGenSearch = runner;
 
-        function evaluateLineage(f, m, gps) {
-            // Mode: All Bloodlines -> Maximize Count >= TargetVal
-            if (searchTargetMode === 'all') {
-                let count = 0;
-                // Loop all
-                for (let c = 0; c < MONSTER_NAMES.length; c++) {
-                    let s = calculateScore(c, f, gps[0], gps[1], m, gps[2], gps[3], 0, 0, 0);
-                    if (s >= targetVal) count++;
-                }
-                return count;
-            }
-
-            // Mode: Designated -> Maximize Minimum Score (Floor)
-            let minScore = 9999;
-            const loopTargets = (targets && targets.length > 0) ? targets : Array.from({ length: MONSTER_NAMES.length }, (_, i) => i);
-
-            for (let c of loopTargets) {
-                // calculateScore(child, f, ff, fm, m, mf, mm, ...)
-                // gps is [ff, fm, mf, mm]
-                let s = calculateScore(c, f, gps[0], gps[1], m, gps[2], gps[3], 0, 0, 0);
-                if (s < minScore) minScore = s;
-            }
-            return minScore;
-        }
-
-        // Recursive solver for missing grandparents
-        // currentGPs: array of 4 (some null)
-        // missingIndices: array of indices [0, 1, 2, 3] that are null
-        // depth: current index in missingIndices
-        function solveGPs(f, m, currentGPs, missingIndices, depth) {
-            if (depth === missingIndices.length) {
-                // All filled
-                let val = evaluateLineage(f, m, currentGPs);
-                if (val > maxMinScore) {
-                    maxMinScore = val;
-                    // Clone currentGPs because it's reused
-                    bestSolution = { f: f, m: m, gps: [...currentGPs], val: val };
-                }
-                // Also add to topCombos
-                topCombos.push({ f: f, m: m, gps: [...currentGPs], val: val });
-                return;
-            }
-
-            let targetIndex = missingIndices[depth];
-            for (let cand of validMonsters) {
-                currentGPs[targetIndex] = cand;
-                solveGPs(f, m, currentGPs, missingIndices, depth + 1);
-                currentGPs[targetIndex] = null; // Backtrack (though not strictly needed as we overwrite)
-            }
-        }
-
-        // Identify missing indices
-        let missingIndices = [];
-        for (let i = 0; i < 4; i++) {
-            if (fixedIds[i] === null) missingIndices.push(i);
-        }
-
-        // Main loop: Iterate Parents
-        for (let f of validMonsters) {
-            for (let m of validMonsters) {
-                // Prepare a working copy of GPs
-                let workingGPs = [...fixedIds];
-                solveGPs(f, m, workingGPs, missingIndices, 0);
-            }
-        }
-
-        // Search Complete - hide loading
+    const finishUI = () => {
+        if (activeGenSearch !== runner) return;
+        activeGenSearch = null;
         loadingDiv.style.display = 'none';
+        if (runBtn) runBtn.disabled = false;
+    };
 
-        if (topCombos.length === 0) {
-            alert("有効な結果が見つかりませんでした");
+    runner.promise.then(result => {
+        finishUI();
+        if (runner.discard) return;
+
+        if (top.items.length === 0) {
+            const msg = result.cancelled ? '探索を中止しました。' : '条件を満たす組合せが見つかりませんでした。';
+            resultContainer.innerHTML = `<div style="text-align:center; padding:20px; color:#888;">${msg}</div>`;
             return;
         }
 
-        // Sort topCombos by score (val) descending
-        topCombos.sort((a, b) => b.val - a.val);
-        if (topCombos.length > 10) topCombos = topCombos.slice(0, 10);
+        const childCount = objective.children.length;
+        const topCombos = top.items.map(e => ({
+            f: e.f, m: e.m,
+            gps: [e.ff, e.fm, e.mf, e.mm],
+            val: e.p,
+            avg: e.s / childCount
+        }));
 
-        // Use renderGeneralTabbedResults for consistency
-        renderGeneralTabbedResults('gen-results', topCombos, targetVal);
-
-    }, 50); // Small delay to let UI render loading spinner
-}
-
-// --- Feature 4: Matching Search (New) ---
-function runMatchingSearch() {
-    const p = selectedMonsters.gen_match_p;
-    const gp1 = selectedMonsters.gen_match_gp1;
-    const gp2 = selectedMonsters.gen_match_gp2;
-
-    if (p === null || gp1 === null || gp2 === null) {
-        alert("親・祖父・祖母の3体をすべて指定してください。");
-        return;
-    }
-
-    const resultContainer = document.getElementById('gen-results');
-    resultContainer.classList.remove('result-grid'); // Fix layout
-    resultContainer.innerHTML = '';
-    const loadingDiv = document.getElementById('gen-loading');
-    loadingDiv.style.display = 'block';
-
-    const validMonsters = [];
-    for (let i = 0; i < MONSTER_NAMES.length; i++) {
-        if (!excludedMonsters.has(i)) {
-            validMonsters.push(i);
-        }
-    }
-
-    // Helper to calculate min score for a full lineage
-    const targetVal = Number(document.getElementById('gen-target-val').value);
-
-    function evaluateLineage(f, m, gps, targets) {
-        if (searchTargetMode === 'all') {
-            let count = 0;
-            for (let c = 0; c < MONSTER_NAMES.length; c++) {
-                let s = calculateScore(c, f, gps[0], gps[1], m, gps[2], gps[3], 0, 0, 0);
-                if (s >= targetVal) count++;
-            }
-            return count;
-        }
-
-        let minScore = 9999;
-        const loopTargets = (targets && targets.length > 0) ? targets : Array.from({ length: MONSTER_NAMES.length }, (_, i) => i);
-
-        for (let c of loopTargets) {
-            // calculateScore(child, f, ff, fm, m, mf, mm, ...)
-            // gps is [ff, fm, mf, mm]
-            let s = calculateScore(c, f, gps[0], gps[1], m, gps[2], gps[3], 0, 0, 0);
-            if (s < minScore) minScore = s;
-        }
-        return minScore;
-    }
-
-    setTimeout(() => {
-        let targets = null;
-        if (searchTargetMode === 'designated' && targetBloodlines.size > 0) {
-            targets = Array.from(targetBloodlines);
-        } else if (searchTargetMode === 'designated' && targetBloodlines.size === 0) {
-            alert('育成対象が選択されていません。全血統モードで実行します。');
-            targets = null; // Fallback
-        }
-
-        let bestScore = -1;
-        let bestCombo = null;
-        let topCombos = [];
-
-        // Pattern A: Input is Father side (f=P, ff=GP1, fm=GP2)
-        // Search Mother side (m, mf, mm)
-        // Fixed: f, ff, fm
-        const f = p;
-        const ff = gp1;
-        const fm = gp2;
-
-        for (let m of validMonsters) {
-            for (let mf of validMonsters) {
-                for (let mm of validMonsters) {
-                    // lineage: f, m, [ff, fm, mf, mm]
-                    let score = evaluateLineage(f, m, [ff, fm, mf, mm], targets);
-                    if (score > bestScore) {
-                        bestScore = score;
-                        bestCombo = {
-                            mode: 'A', // Input is Father
-                            f: f, m: m,
-                            gps: [ff, fm, mf, mm],
-                            val: score
-                        };
-                    }
-                    topCombos.push({
-                        mode: 'A',
-                        f: f, m: m,
-                        gps: [ff, fm, mf, mm],
-                        val: score
-                    });
-                }
-            }
-        }
-
-        // Pattern B: Input is Mother side (m=P, mf=GP1, mm=GP2)
-        // Search Father side (f, ff, fm)
-        // Fixed: m, mf, mm
-        const m = p;
-        const mf = gp1;
-        const mm = gp2;
-
-        for (let fIter of validMonsters) {
-            for (let ffIter of validMonsters) {
-                for (let fmIter of validMonsters) {
-                    // lineage: fIter, m, [ffIter, fmIter, mf, mm]
-                    let score = evaluateLineage(fIter, m, [ffIter, fmIter, mf, mm], targets);
-                    if (score > bestScore) {
-                        bestScore = score;
-                        bestCombo = {
-                            mode: 'B',
-                            f: fIter, m: m,
-                            gps: [ffIter, fmIter, mf, mm],
-                            val: score
-                        };
-                    }
-                    // Add to top list
-                    topCombos.push({
-                        mode: 'B',
-                        f: fIter, m: m,
-                        gps: [ffIter, fmIter, mf, mm],
-                        val: score
-                    });
-                }
-            }
-        }
-
-
-        loadingDiv.style.display = 'none';
-
-        if (bestCombo) {
-            // Sort topCombos by score (val) descending
-            topCombos.sort((a, b) => b.val - a.val);
-            if (topCombos.length > 10) topCombos = topCombos.slice(0, 10);
-
-            // Use renderGeneralTabbedResults for consistency
-            renderGeneralTabbedResults('gen-results', topCombos, targetVal);
-        } else {
-            document.getElementById('gen-results').innerHTML = '<div style="text-align:center; padding:20px; color:#888;">条件を満たす組合せが見つかりませんでした。</div>';
-        }
-    }, 100);
-}
-
-function renderMatchingResult(container, combo, score) {
-    let html = '';
-
-    // Determine labels based on mode
-    let fLabel = "父親 (相方)";
-    const fClass = ""; // Removed highlight class
-    let mLabel = "母親 (固定)";
-    const mClass = ""; // Removed highlight class
-
-    if (combo.mode === 'A') {
-        // Input was Father (Fixed), Found Mother (Partner)
-        fLabel = "父親 (固定)";
-        mLabel = "母親 (相方)";
-    }
-
-    // Helper to get name
-    const getName = (id) => (id !== null) ? MONSTER_NAMES[id] : '？';
-    const getImg = (id) => (id !== null) ? `images/${MONSTER_NAMES[id]}.png` : '';
-
-    // Reuse render2x3 styled structure but custom labels
-    // We already have combo.f, combo.m, combo.gps = [ff, fm, mf, mm]
-    const fId = combo.f;
-    const mId = combo.m;
-    const [ffId, fmId, mfId, mmId] = combo.gps;
-
-    const fIsFound = (combo.mode === 'B');
-    const mIsFound = (combo.mode === 'A');
-
-    // Header Text Logic
-    let headerText = "";
-    const targetVal = Number(document.getElementById('gen-target-val').value);
-
-    if (searchTargetMode === 'all') {
-        headerText = `条件達成 ${score}体 (目標 ${targetVal}〜)`;
-    } else {
-        headerText = `${getSymbol(score)} <span style="font-size:1.2rem; margin-left:10px; font-weight:bold;">${score.toFixed(1)}</span>`;
-    }
-
-    html += `
-    <div id="capture-gen-match" style="padding:10px; background:#121212;">
-    <div class="result-card-2x3">
-        <div class="result-header">
-            ${headerText}
-            <span style="font-size:0.8rem; color:#aaa; margin-left:10px;">
-                ${fIsFound ? '母側固定 / 父側探索結果' : '父側固定 / 母側探索結果'}
-            </span>
-        </div>
-        
-        <div class="result-parents-grid">
-            <div class="parent-label">父親側</div>
-            <div class="mini-card"><img src="${getImg(fId)}" onerror="this.src=''"><div>父<br>${getName(fId)}</div></div>
-            <div class="mini-card"><img src="${getImg(ffId)}" onerror="this.src=''"><div>祖父<br>${getName(ffId)}</div></div>
-            <div class="mini-card"><img src="${getImg(fmId)}" onerror="this.src=''"><div>祖母<br>${getName(fmId)}</div></div>
-        </div>
-        
-        <div class="result-parents-grid">
-            <div class="parent-label">母親側</div>
-            <div class="mini-card"><img src="${getImg(mId)}" onerror="this.src=''"><div>母<br>${getName(mId)}</div></div>
-            <div class="mini-card"><img src="${getImg(mfId)}" onerror="this.src=''"><div>祖父<br>${getName(mfId)}</div></div>
-            <div class="mini-card"><img src="${getImg(mmId)}" onerror="this.src=''"><div>祖母<br>${getName(mmId)}</div></div>
-        </div>
-    </div>
-    `;
-
-    // --- Append Full List of Scores (User Request) ---
-    // Generate list for the found combination
-    const resultList = [];
-    for (let c = 0; c < MONSTER_NAMES.length; c++) {
-        let s = calculateScore(c, fId, ffId, fmId, mId, mfId, mmId, 0, 0, 0);
-        resultList.push({
-            name: MONSTER_NAMES[c],
-            score: s,
-            symbol: getSymbol(s)
+        renderGeneralTabbedResults('gen-results', topCombos, objective.threshold, {
+            mode: objective.mode,
+            children: objective.children,
+            cancelled: result.cancelled,
+            elapsed: result.elapsed,
+            space: space
         });
-    }
-
-    // Sort by score descending (User Request)
-    resultList.sort((a, b) => b.score - a.score);
-
-    // Reuse logic from renderResults to generate grid HTML
-    const listHtml = resultList.map(item => {
-        // Highlight in list if designated OR meeting threshold in all mode
-        const isDesignated = (searchTargetMode === 'designated' && targetBloodlines.has(MONSTER_NAMES.indexOf(item.name)));
-        const targetVal = Number(document.getElementById('gen-target-val').value);
-
-        let highlightClass = isDesignated ? 'designated-highlight' : '';
-        if (searchTargetMode === 'all' && item.score >= targetVal) {
-            highlightClass = 'designated-highlight';
-        }
-
-        return `
-        <div class="result-card ${highlightClass}">
-            <img src="images/${item.name}.png" onerror="this.src=''">
-            <div>${item.name}</div>
-            <div class="result-score">${item.score.toFixed(1)}</div>
-            <div class="result-symbol">${item.symbol}</div>
-        </div>
-    `}).join('');
-
-    html += `
-    <div style="margin-top:20px; font-size:0.9rem; color:#aaa; text-align:center;">全モンスター相性一覧</div>
-    <div class="result-grid">
-        ${listHtml}
-    </div>
-    </div> <!-- Close capture div -->
-    <div style="text-align:center; margin-top:15px;">
-        <button class="save-img-btn" onclick="saveAsImage('capture-gen-match', 'general_matching_result')">📷 画像を保存</button>
-    </div>
-    `;
-
-    container.innerHTML = html;
+    }).catch(err => {
+        finishUI();
+        console.error(err);
+        alert("探索中にエラーが発生しました: " + (err && err.message ? err.message : err));
+    });
 }
 
 // --- UI Helpers ---
@@ -763,7 +425,7 @@ function resetInputs(feature) {
         document.getElementById('noble').value = 0;
         document.getElementById('v3-val').innerText = '0';
         document.getElementById('v2-val').innerText = '0';
-        document.getElementById('noble-val').innerText = '0';
+        onNobleInput(0); // ★モードでも表示を正しく戻す
         document.getElementById('gift-results').innerHTML = '';
     }
     if (feature === 'opt') {
@@ -786,6 +448,7 @@ function resetInputs(feature) {
         document.getElementById('det-opt-results').innerHTML = '';
     }
     if (feature === 'gen') {
+        cancelGeneralSearch(true);
         const mode = document.getElementById('gen_mode').value;
         if (mode === 'matching') {
             selectedMonsters.gen_match_p = null;
@@ -836,60 +499,10 @@ function toggleGenMode(mode) {
         if (document.getElementById('gen-note-gp')) document.getElementById('gen-note-gp').style.display = 'block';
     }
     // Clear results when switching
+    cancelGeneralSearch(true);
     document.getElementById('gen-results').innerHTML = '';
+    updateGenSearchEstimate();
 }
-
-function render2x3Result(containerId, combo, finalScore, items) {
-    const container = document.getElementById(containerId);
-    let itemsHTML = '';
-    if (items) {
-        itemsHTML = `
-        <div style="margin-top:10px; padding-top:10px; border-top:1px dashed #444; font-size:0.9rem; text-align:center;">
-            <div>推奨共通秘伝数・加算値</div>
-            <div style="color:var(--accent-color); font-weight:bold; margin-top:5px;">
-                共通秘伝Ⅲ：${items.s3}個, 共通秘伝Ⅱ：${items.s2}個, ノーブル秘伝：${items.noble}
-            </div>
-        </div>`;
-    }
-
-    const captureId = `capture-${containerId}`;
-    container.innerHTML = `
-        <div id="${captureId}" class="result-card-2x3">
-            <div class="result-header">
-                ${combo.child != null ? `<div style="margin-bottom:5px; font-size:0.9rem; color:#ccc; display:flex; align-items:center; justify-content:center; gap:6px;">
-                    <span>育成モンスター:</span>
-                    <img src="images/${MONSTER_NAMES[combo.child]}.png" style="width:24px; height:24px; border-radius:4px; vertical-align:middle;">
-                    <span>${MONSTER_NAMES[combo.child]}</span>
-                </div>` : ''}
-                ${getSymbol(finalScore)} <span style="font-size:1.2rem; margin-left:10px; font-weight:bold;">${finalScore.toFixed(1)}</span>
-            </div>
-            
-            <div class="result-parents-grid">
-                <div class="parent-label">父親側</div>
-                <div class="mini-card"><img src="images/${MONSTER_NAMES[combo.f]}.png" onerror="this.src=''"><div>父<br>${MONSTER_NAMES[combo.f]}</div></div>
-                <div class="mini-card"><img src="images/${MONSTER_NAMES[combo.ff]}.png" onerror="this.src=''"><div>祖父<br>${MONSTER_NAMES[combo.ff]}</div></div>
-                <div class="mini-card"><img src="images/${MONSTER_NAMES[combo.fm]}.png" onerror="this.src=''"><div>祖母<br>${MONSTER_NAMES[combo.fm]}</div></div>
-            </div>
-            
-            <div class="result-parents-grid">
-                <div class="parent-label">母親側</div>
-                <div class="mini-card"><img src="images/${MONSTER_NAMES[combo.m]}.png" onerror="this.src=''"><div>母<br>${MONSTER_NAMES[combo.m]}</div></div>
-                <div class="mini-card"><img src="images/${MONSTER_NAMES[combo.mf]}.png" onerror="this.src=''"><div>祖父<br>${MONSTER_NAMES[combo.mf]}</div></div>
-                <div class="mini-card"><img src="images/${MONSTER_NAMES[combo.mm]}.png" onerror="this.src=''"><div>祖母<br>${MONSTER_NAMES[combo.mm]}</div></div>
-            </div>
-            
-            ${itemsHTML}
-        </div>
-        <div style="text-align:right; margin-top:10px; display:flex; justify-content:flex-end; gap:10px;">
-            <button class="mini-action-btn" 
-                onclick='applyToTyrant(${JSON.stringify(combo)}, ${JSON.stringify(items || {})})'>
-                タイラントツールへ適用
-            </button>
-            <button class="save-img-btn" style="margin-top:0;" onclick="saveAsImage('${captureId}', 'opt_result')">📷 画像を保存</button>
-        </div>
-    `;
-}
-
 
 function switchTab(tabId, navEl) {
     document.querySelectorAll('section').forEach(el => el.classList.remove('active'));
@@ -897,6 +510,9 @@ function switchTab(tabId, navEl) {
 
     document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
     navEl.classList.add('active');
+
+    // 他タブでパッチを切り替えた場合に備えて相性表を描き直す
+    if (tabId === 'tab-data' && currentDataTab === 'matrix') renderMatrix();
 }
 
 let currentModalTarget = null;
@@ -996,6 +612,8 @@ function updateExclusionCounts() {
     renderIcons('exclusion-icons-opt');
     renderIcons('exclusion-icons-rev');
     renderIcons('exclusion-icons-gen');
+
+    updateGenSearchEstimate();
 }
 
 // 詳細探索用除外カウンター更新
@@ -1032,6 +650,7 @@ function updateAllPlaceholders() {
             el.classList.add('placeholder');
         }
     }
+    updateGenSearchEstimate();
 }
 
 function renderMonstersToModal() {
@@ -1062,6 +681,10 @@ function renderMonstersToModal() {
 function saveAsImage(elementId, fileName) {
     const element = document.getElementById(elementId);
     if (!element) return;
+    if (typeof html2canvas === 'undefined') {
+        alert("画像保存用ライブラリを読み込めませんでした。\nインターネット接続を確認するか、OSのスクリーンショット機能を使用してください。");
+        return;
+    }
 
     // Temporarily hide buttons inside the element from screenshot? 
     // Or just let them be visible. User might want to see them.
@@ -1088,10 +711,11 @@ function saveAsImage(elementId, fileName) {
         }
     }).catch(err => {
         console.error("Image save failed:", err);
-        if (err.name === "SecurityError" || err.message.includes("Tainted")) {
+        const message = String((err && err.message) || err);
+        if ((err && err.name === "SecurityError") || message.includes("Tainted")) {
             alert("【画像の保存に失敗しました】\n\nローカルファイル(file://)から直接実行している場合、ブラウザのセキュリティ制限により画像を保存できません。\n\n解決策：\n1. ローカルサーバー(VSCodeのLive Server等)を使用する\n2. OSのスクリーンショット機能を使用する");
         } else {
-            alert("画像の保存に失敗しました: " + err.message);
+            alert("画像の保存に失敗しました: " + message);
         }
     });
 }
@@ -1273,31 +897,46 @@ function updateTargetCount() {
 
 
 function saveToLocalStorage() {
-    localStorage.setItem('mf_sim_data', JSON.stringify(selectedMonsters));
-    localStorage.setItem('mf_sim_excluded', JSON.stringify(Array.from(excludedMonsters)));
-    localStorage.setItem('mf_sim_excluded_father', JSON.stringify(Array.from(excludedFatherMonsters)));
-    localStorage.setItem('mf_sim_excluded_mother', JSON.stringify(Array.from(excludedMotherMonsters)));
+    try {
+        localStorage.setItem('mf_sim_data', JSON.stringify(selectedMonsters));
+        localStorage.setItem('mf_sim_excluded', JSON.stringify(Array.from(excludedMonsters)));
+        localStorage.setItem('mf_sim_excluded_father', JSON.stringify(Array.from(excludedFatherMonsters)));
+        localStorage.setItem('mf_sim_excluded_mother', JSON.stringify(Array.from(excludedMotherMonsters)));
+    } catch (e) {
+        console.error(e); // ストレージが使えない環境でも動作は継続
+    }
+}
+
+function isValidMonsterId(v) {
+    return Number.isInteger(v) && v >= 0 && v < MONSTER_NAMES.length;
+}
+
+// 壊れた保存データがあっても起動処理が止まらないように読み込む
+function readStoredJSON(key) {
+    try {
+        const raw = localStorage.getItem(key);
+        return raw ? JSON.parse(raw) : null;
+    } catch (e) {
+        console.error(e);
+        return null;
+    }
 }
 
 function loadFromLocalStorage() {
-    const data = localStorage.getItem('mf_sim_data');
-    if (data) {
-        const parsed = JSON.parse(data);
-        // 新しいスロットがない場合に対応
-        selectedMonsters = Object.assign(selectedMonsters, parsed);
+    const parsed = readStoredJSON('mf_sim_data');
+    if (parsed && typeof parsed === 'object') {
+        // 既知のスロットのみ、有効なIDだけを復元 (新しいスロットがない場合にも対応)
+        for (const key in selectedMonsters) {
+            if (key in parsed) selectedMonsters[key] = isValidMonsterId(parsed[key]) ? parsed[key] : null;
+        }
     }
-    const exData = localStorage.getItem('mf_sim_excluded');
-    if (exData) {
-        excludedMonsters = new Set(JSON.parse(exData));
-    }
-    const exFData = localStorage.getItem('mf_sim_excluded_father');
-    if (exFData) {
-        excludedFatherMonsters = new Set(JSON.parse(exFData));
-    }
-    const exMData = localStorage.getItem('mf_sim_excluded_mother');
-    if (exMData) {
-        excludedMotherMonsters = new Set(JSON.parse(exMData));
-    }
+    const toIdSet = (arr) => new Set(Array.isArray(arr) ? arr.filter(isValidMonsterId) : []);
+    const exData = readStoredJSON('mf_sim_excluded');
+    if (exData) excludedMonsters = toIdSet(exData);
+    const exFData = readStoredJSON('mf_sim_excluded_father');
+    if (exFData) excludedFatherMonsters = toIdSet(exFData);
+    const exMData = readStoredJSON('mf_sim_excluded_mother');
+    if (exMData) excludedMotherMonsters = toIdSet(exMData);
 }
 
 function applyToTyrant(combo, items) {
@@ -1471,7 +1110,7 @@ function renderTabbedResults(containerId, topCombos, targetScore) {
     const listHTML = processed.map((p, idx) => {
         // Reuse generate2x3HTML logic for consistency (Icon Style)
         // Add #Rank label wrapper
-        const cardHTML = generate2x3HTML(`top10-${idx}`, p, p.finalScore, p.items);
+        const cardHTML = generate2x3HTML(`${containerId}-top10-${idx}`, p, p.finalScore, p.items);
 
         return `<div style="position:relative;">
             <div style="position:absolute; top:5px; left:5px; font-weight:bold; color:#888; z-index:10;">#${idx + 1}</div>
@@ -1490,13 +1129,16 @@ function renderTabbedResults(containerId, topCombos, targetScore) {
 }
 
 // --- General Search Rendering ---
-function renderGeneralTabbedResults(containerId, topCombos, targetVal) {
+// meta: { mode: 'count'|'min', children: [...], cancelled, elapsed, space }
+function renderGeneralTabbedResults(containerId, topCombos, targetVal, meta) {
     const container = document.getElementById(containerId);
+    meta = meta || {};
+    // 探索実行時の条件で表示する (探索中に設定を変えても表示がずれないように)
+    const isCount = meta.mode ? meta.mode === 'count' : searchTargetMode === 'all';
+    const targetSet = meta.children ? new Set(meta.children) : targetBloodlines;
 
     // Apply button for General Search (No items)
-    // p is the result object
     const getApplyBtn = (p) => {
-        // Construct dummy items
         const dummyItems = { s3: 0, s2: 0, noble: 0 };
         return `<button class="mini-action-btn" onclick='applyToTyrant(${JSON.stringify(p)}, ${JSON.stringify(dummyItems)})'>
                  タイラントツールへ適用
@@ -1504,28 +1146,24 @@ function renderGeneralTabbedResults(containerId, topCombos, targetVal) {
     };
 
     // Helper to generate a card HTML (Icon Style)
+    // result structure: { f, m, gps: [ff, fm, mf, mm], val, avg }
     const generateCard = (p, isBest, suppressButton = false) => {
-        // Determine layout based on result (Grandparents vs Matching)
-        // General Search result structure: { f, m, gps: [id, id, id, id], val }
+        const fId = p.f;
+        const mId = p.m;
+        const gps = p.gps || [];
+        const ffId = gps[0], fmId = gps[1];
+        const mfId = gps[2], mmId = gps[3];
 
-        // Normalize
-        let fId = p.f;
-        let mId = p.m;
-        let gps = p.gps || [];
-        let ffId = gps[0]; let fmId = gps[1];
-        let mfId = gps[2]; let mmId = gps[3];
-
-        let targetText = "";
         const score = p.val !== undefined ? p.val : (p.score !== undefined ? p.score : 0);
-
-        if (searchTargetMode === 'all') {
+        let targetText = "";
+        if (isCount) {
             targetText = isBest ? `条件達成 ${score}体 (目標 ${targetVal}〜)` : `条件達成 ${score}体`;
         } else {
             targetText = isBest ? `推奨系統 (最低保証 ${score.toFixed(1)})` : `最低保証 ${score.toFixed(1)}`;
         }
-
-        // Use reuse generate2x3HTML style manually since generate2x3HTML expects flat combo object
-        // We will construct the HTML directly to ensure it matches the user's desire for icons
+        if (typeof p.avg === 'number') {
+            targetText += ` <span style="font-size:0.8rem; color:#aaa;">/ ${isCount ? '平均' : '対象平均'} ${p.avg.toFixed(1)}</span>`;
+        }
 
         let btnHTML = '';
         if (!suppressButton) {
@@ -1569,7 +1207,14 @@ function renderGeneralTabbedResults(containerId, topCombos, targetVal) {
         </div>`;
     }).join('');
 
-    // Add "Best" Tab content wrapper
+    // 探索状況 (中止時は暫定結果である旨を表示)
+    let statusHTML = '';
+    if (meta.cancelled) {
+        statusHTML = `<div class="search-status warn">⚠ 探索を中止しました。表示は途中までの暫定結果です。</div>`;
+    } else if (meta.space) {
+        statusHTML = `<div class="search-status">探索空間 ${formatJapaneseCount(meta.space)}通りを厳密に探索しました（${(meta.elapsed / 1000).toFixed(2)}秒）</div>`;
+    }
+
     // Reuse capture container style for the Best tab so it can be saved as image
     const bestTabContent = `
         <div id="${containerId}-capture" style="padding:10px; background:#121212;">
@@ -1591,6 +1236,7 @@ function renderGeneralTabbedResults(containerId, topCombos, targetVal) {
     container.className = '';
 
     container.innerHTML = `
+        ${statusHTML}
         <div id="${containerId}-tabs" class="sub-tabs">
             <div class="sub-tab active" onclick="showResultTab('${containerId}', 'best')">最適となる組合せ</div>
             <div class="sub-tab" onclick="showResultTab('${containerId}', 'top10')">上位10件の組合せ</div>
@@ -1599,42 +1245,35 @@ function renderGeneralTabbedResults(containerId, topCombos, targetVal) {
         <div id="${containerId}-top10" style="display:none;">${listHTML}</div>
     `;
 
-    // Populate Best Grid (Async to avoid blocking?)
-    setTimeout(() => {
-        const gridContainer = document.getElementById(`${containerId}-best-grid`);
-        if (gridContainer) {
-            // Re-calculate list for Best
-            // Logic differs for Matching vs Grandparents? 
-            // We can unify calculateScore usage.
-            // p = best
-            const f = best.f; const m = best.m;
-            const gps = best.gps || [];
+    // 最適組合せでの全モンスター相性一覧
+    const gridContainer = document.getElementById(`${containerId}-best-grid`);
+    if (gridContainer) {
+        const f = best.f; const m = best.m;
+        const gps = best.gps || [];
 
-            const list = [];
-            for (let c = 0; c < MONSTER_NAMES.length; c++) {
-                // calculateScore(child, f, ff, fm, m, mf, mm, ...)
-                let s = calculateScore(c, f, gps[0], gps[1], m, gps[2], gps[3], 0, 0, 0);
-                list.push({ name: MONSTER_NAMES[c], score: s, id: c });
-            }
-            // Sort
-            list.sort((a, b) => b.score - a.score);
-
-            gridContainer.innerHTML = list.map(item => {
-                let highlightClass = '';
-                if (searchTargetMode === 'designated' && targetBloodlines.has(item.id)) highlightClass = 'designated-highlight';
-                else if (searchTargetMode === 'all' && item.score >= targetVal) highlightClass = 'designated-highlight';
-
-                return `
-                    <div class="result-card ${highlightClass}">
-                        <img src="images/${item.name}.png" onerror="this.src=''">
-                        <div>${item.name}</div>
-                        <div class="result-score">${item.score.toFixed(1)}</div>
-                        <div class="result-symbol">${getSymbol(item.score)}</div>
-                    </div>
-                 `;
-            }).join('');
+        const list = [];
+        for (let c = 0; c < MONSTER_NAMES.length; c++) {
+            // calculateScore(child, f, ff, fm, m, mf, mm, ...)
+            let s = calculateScore(c, f, gps[0], gps[1], m, gps[2], gps[3], 0, 0, 0);
+            list.push({ name: MONSTER_NAMES[c], score: s, id: c });
         }
-    }, 10);
+        list.sort((a, b) => b.score - a.score);
+
+        gridContainer.innerHTML = list.map(item => {
+            let highlightClass = '';
+            if (!isCount && targetSet.has(item.id)) highlightClass = 'designated-highlight';
+            else if (isCount && item.score >= targetVal) highlightClass = 'designated-highlight';
+
+            return `
+                <div class="result-card ${highlightClass}">
+                    <img src="images/${item.name}.png" onerror="this.src=''">
+                    <div>${item.name}</div>
+                    <div class="result-score">${item.score.toFixed(1)}</div>
+                    <div class="result-symbol">${getSymbol(item.score)}</div>
+                </div>
+             `;
+        }).join('');
+    }
 }
 
 // --- Data / Patching System ---
@@ -1655,10 +1294,8 @@ function initPatchSystem() {
     }
 
     // 2. Load Data
-    const savedPatch = localStorage.getItem('mf_sim_patch_data');
-    if (savedPatch) {
-        try { patchData = JSON.parse(savedPatch); } catch (e) { console.error(e); }
-    }
+    const savedPatch = readStoredJSON('mf_sim_patch_data');
+    if (savedPatch) patchData = sanitizePatchData(savedPatch) || {};
 
     const savedOverlay = localStorage.getItem('mf_sim_overlay_visible');
     if (savedOverlay) {
@@ -1680,6 +1317,38 @@ function initPatchSystem() {
 
 let currentDataTab = 'matrix'; // 'matrix' or 'noble'
 
+// パッチデータ {"子-親": 差分} のうち有効なエントリだけを残す。オブジェクトでなければ null
+function sanitizePatchData(obj) {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+    const clean = {};
+    for (const key in obj) {
+        const parts = key.split('-');
+        if (parts.length !== 2) continue;
+        const c = Number(parts[0]), p = Number(parts[1]);
+        const diff = Number(obj[key]);
+        if (isValidMonsterId(c) && isValidMonsterId(p) && Number.isFinite(diff) && diff !== 0) {
+            clean[`${c}-${p}`] = diff;
+        }
+    }
+    return clean;
+}
+
+// ノーブル秘伝データ {星数: 加算値} を検証して既定値に上書きしたものを返す。不正なら null
+function sanitizeNobleData(obj) {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+    const clean = JSON.parse(JSON.stringify(DEFAULT_NOBLE_DATA));
+    let found = 0;
+    for (const key in obj) {
+        const star = Number(key);
+        const val = Number(obj[key]);
+        if (Number.isInteger(star) && star >= 1 && star <= 36 && Number.isFinite(val)) {
+            clean[star] = val;
+            found++;
+        }
+    }
+    return found > 0 ? clean : null;
+}
+
 function applyPatchToMatrix() {
     // Reset to Original
     for (let i = 0; i < MONSTER_NAMES.length; i++) {
@@ -1696,8 +1365,8 @@ function applyPatchToMatrix() {
         // Apply Diffs
         for (let key in patchData) {
             const [c, p] = key.split('-').map(Number);
-            const diff = patchData[key];
-            if (!Number.isNaN(c) && !Number.isNaN(p)) {
+            const diff = Number(patchData[key]);
+            if (isValidMonsterId(c) && isValidMonsterId(p) && Number.isFinite(diff)) {
                 COMPATIBILITY_MATRIX[c][p] += diff;
             }
         }
@@ -1820,7 +1489,12 @@ function closeEditModal() {
 function confirmEditValue() {
     if (!currentEditTarget) return;
     const { c, p } = currentEditTarget;
-    const inputVal = Number(document.getElementById('edit-val-input').value);
+    const rawInput = String(document.getElementById('edit-val-input').value).trim();
+    const inputVal = Number(rawInput);
+    if (rawInput === '' || !Number.isFinite(inputVal)) {
+        alert("数値を入力してください");
+        return;
+    }
 
     // Calculate Diff relative to ORIGINAL
     const originalVal = ORIGINAL_MATRIX[c][p];
@@ -1834,15 +1508,12 @@ function confirmEditValue() {
     }
 
     // Save
-    localStorage.setItem('mf_sim_patch_data', JSON.stringify(patchData));
+    try { localStorage.setItem('mf_sim_patch_data', JSON.stringify(patchData)); } catch (e) { console.error(e); }
 
-    // Apply (If patch mode is inactive, should we activate it? probably yes to see result)
-    if (!isPatchActive) {
-        isPatchActive = true;
-        togglePatchActive(); // This calls apply
-    } else {
-        applyPatchToMatrix();
-    }
+    // 編集結果を確認できるよう、パッチOFF中ならONにしてから適用する
+    // (旧実装は true にした直後に togglePatchActive() で false に戻していた)
+    isPatchActive = true;
+    applyPatchToMatrix();
 
     closeEditModal();
 }
@@ -1881,12 +1552,6 @@ function exportPatch() {
     downloadAnchorNode.remove();
 }
 
-function triggerImport() {
-    // handled by label wrapping or onclick delegation in HTML, 
-    // but here we just ensure input is clicked (handled by CSS positioning in button usually)
-    // In HTML I put input inside button.
-}
-
 function importPatch(inputElement) {
     const file = inputElement.files[0];
     if (!file) return;
@@ -1895,25 +1560,33 @@ function importPatch(inputElement) {
     reader.onload = function (e) {
         try {
             const imported = JSON.parse(e.target.result);
-            if (typeof imported === 'object') {
-                if (currentDataTab === 'noble') {
-                    // Import Noble
-                    currentNobleData = imported;
-                    localStorage.setItem('mf_sim_noble_data', JSON.stringify(currentNobleData));
-                    renderNobleTable();
-
-                    // Also update main slider if in star mode
-                    const s = document.getElementById('noble');
-                    if (nobleMode === 'star') onNobleInput(s.value);
-
-                    alert("ノーブル秘伝データを読み込みました");
-                } else {
-                    // Import Patch
-                    patchData = imported;
-                    localStorage.setItem('mf_sim_patch_data', JSON.stringify(patchData));
-                    applyPatchToMatrix();
-                    alert("パッチを読み込みました");
+            if (currentDataTab === 'noble') {
+                // Import Noble
+                const nobleData = sanitizeNobleData(imported);
+                if (!nobleData) {
+                    alert("読み込みエラー: ノーブル秘伝データの形式ではありません");
+                    return;
                 }
+                currentNobleData = nobleData;
+                localStorage.setItem('mf_sim_noble_data', JSON.stringify(currentNobleData));
+                renderNobleTable();
+
+                // Also update main slider if in star mode
+                const s = document.getElementById('noble');
+                if (nobleMode === 'star') onNobleInput(s.value);
+
+                alert("ノーブル秘伝データを読み込みました");
+            } else {
+                // Import Patch
+                const cleanPatch = sanitizePatchData(imported);
+                if (!cleanPatch) {
+                    alert("読み込みエラー: パッチデータの形式ではありません");
+                    return;
+                }
+                patchData = cleanPatch;
+                localStorage.setItem('mf_sim_patch_data', JSON.stringify(patchData));
+                applyPatchToMatrix();
+                alert("パッチを読み込みました");
             }
         } catch (err) {
             console.error(err);
@@ -1958,16 +1631,8 @@ function initNobleData() {
     }
 
     // Load Override
-    const saved = localStorage.getItem('mf_sim_noble_data');
-    if (saved) {
-        try {
-            const parsed = JSON.parse(saved);
-            // Merge into current (to keep keys if any new ones added, though keys are fixed 1-36)
-            for (let k in parsed) {
-                currentNobleData[k] = parsed[k];
-            }
-        } catch (e) { console.error(e); }
-    }
+    const saved = sanitizeNobleData(readStoredJSON('mf_sim_noble_data'));
+    if (saved) currentNobleData = saved;
 
     // UI Init (Ensure correct mode)
     // Default to 'star' as requested
@@ -1976,6 +1641,7 @@ function initNobleData() {
 
 function toggleNobleMode(mode) {
     const prevMode = nobleMode;
+    if (mode === prevMode) return; // 同じモードを再選択しても値を変換しない
     nobleMode = mode;
 
     const slider = document.getElementById('noble');
@@ -2256,112 +1922,27 @@ function runDetailSearch() {
         return;
     }
 
-    const slots = {
-        f: selectedMonsters.det_f,
-        ff: selectedMonsters.det_ff,
-        fm: selectedMonsters.det_fm,
-        m: selectedMonsters.det_m,
-        mf: selectedMonsters.det_mf,
-        mm: selectedMonsters.det_mm
-    };
-
     // 父親側・母親側それぞれの有効モンスターリスト
-    const validFatherMonsters = [];
-    const validMotherMonsters = [];
-    for (let i = 0; i < MONSTER_NAMES.length; i++) {
-        if (!excludedFatherMonsters.has(i)) validFatherMonsters.push(i);
-        if (!excludedMotherMonsters.has(i)) validMotherMonsters.push(i);
-    }
+    const validFather = getValidMonsters(excludedFatherMonsters);
+    const validMother = getValidMonsters(excludedMotherMonsters);
+    const pickF = (id) => (id !== null ? [id] : validFather);
+    const pickM = (id) => (id !== null ? [id] : validMother);
 
-    const GP_POOL_SIZE = 5;
+    const topCombos = searchSingleChildTop(childId, {
+        f: pickF(selectedMonsters.det_f),
+        ff: pickF(selectedMonsters.det_ff),
+        fm: pickF(selectedMonsters.det_fm),
+        m: pickM(selectedMonsters.det_m),
+        mf: pickM(selectedMonsters.det_mf),
+        mm: pickM(selectedMonsters.det_mm)
+    });
 
-    // 父親側または母親側のベストユニットを計算
-    function getBestUnit(isMother) {
-        const p = isMother ? slots.m : slots.f;
-        const gp1Fixed = isMother ? slots.mf : slots.ff;
-        const gp2Fixed = isMother ? slots.mm : slots.fm;
-        // 使用するvalidリスト
-        const validList = isMother ? validMotherMonsters : validFatherMonsters;
-
-        let candidates = [];
-        let pList = (p !== null) ? [p] : validList;
-
-        for (let i of pList) {
-            // GP1候補
-            let gp1List = (gp1Fixed !== null) ? [gp1Fixed] : validList;
-            let gp1Candidates = [];
-            for (let g of gp1List) {
-                let val = Math.min(getComb(i, g), getComb(childId, g));
-                gp1Candidates.push({ id: g, score: val });
-            }
-            gp1Candidates.sort((a, b) => b.score - a.score);
-            let topGP1 = gp1Candidates.slice(0, GP_POOL_SIZE);
-
-            // GP2候補
-            let gp2List = (gp2Fixed !== null) ? [gp2Fixed] : validList;
-            let gp2Candidates = [];
-            for (let g of gp2List) {
-                let val = Math.min(getComb(i, g), getComb(childId, g));
-                gp2Candidates.push({ id: g, score: val });
-            }
-            gp2Candidates.sort((a, b) => b.score - a.score);
-            let topGP2 = gp2Candidates.slice(0, GP_POOL_SIZE);
-
-            if (topGP1.length === 0 || topGP2.length === 0) continue;
-
-            let parentTuples = [];
-            let base = getComb(childId, i);
-
-            for (let g1 of topGP1) {
-                for (let g2 of topGP2) {
-                    parentTuples.push({
-                        id: i,
-                        gp1: g1.id,
-                        gp2: g2.id,
-                        score: base + g1.score + g2.score
-                    });
-                }
-            }
-            parentTuples.sort((a, b) => b.score - a.score);
-            candidates.push(...parentTuples.slice(0, GP_POOL_SIZE));
-        }
-        return candidates;
-    }
-
-    let pUnits = getBestUnit(false);
-    let mUnits = getBestUnit(true);
-
-    if (pUnits.length === 0 || mUnits.length === 0) {
+    if (topCombos.length === 0) {
         alert('探索候補が見つかりませんでした');
         return;
     }
 
-    let allCandidates = [];
-
-    for (let p of pUnits) {
-        for (let m of mUnits) {
-            let fmScore = getComb(p.id, m.id);
-            let total = p.score + m.score + fmScore + 224;
-
-            allCandidates.push({
-                f: p.id, ff: p.gp1, fm: p.gp2,
-                m: m.id, mf: m.gp1, mm: m.gp2,
-                child: childId,
-                rawScore: total
-            });
-        }
-    }
-
-    if (allCandidates.length === 0) {
-        alert('有効な結果が見つかりませんでした');
-        return;
-    }
-
-    allCandidates.sort((a, b) => b.rawScore - a.rawScore);
-
-    const topCombos = allCandidates.slice(0, 10);
     const targetSymbolScore = Number(document.getElementById('target-symbol-det').value);
-
     renderTabbedResults('det-opt-results', topCombos, targetSymbolScore);
 }
 
@@ -2501,6 +2082,7 @@ function switchDataTab(tab) {
         if (patchConfig) patchConfig.style.display = 'block';
         if (matrixButtons) matrixButtons.style.display = 'flex';
         if (nobleButtons) nobleButtons.style.display = 'none';
+        renderMatrix();
     }
 }
 

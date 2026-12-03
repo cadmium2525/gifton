@@ -13,7 +13,7 @@
     <meta name="theme-color" content="#121212">
 
     <title>LMF ギフトンツール</title>
-    <link rel="stylesheet" href="css/style.css?v=2">
+    <link rel="stylesheet" href="css/style.css?v=3">
     <style>
         html {
             touch-action: manipulation;
@@ -423,7 +423,7 @@
                         <!-- Target Value Slider (For All Bloodlines) -->
                         <div id="target-val-area"
                             style="margin-top:15px; padding-top:10px; border-top:1px dashed #444;">
-                            <label style="font-size:0.9rem;">目標相性値 (この値を超える数を最大化)</label>
+                            <label style="font-size:0.9rem;">目標相性値 (この値以上となる血統数を最大化)</label>
                             <div style="display:flex; align-items:center; margin-top:5px;">
                                 <input type="range" id="gen-target-val" min="100" max="700" value="420" style="flex:1;"
                                     oninput="document.getElementById('gen-target-val-disp').innerText = this.value">
@@ -449,7 +449,7 @@
                             <span id="gen-label-gp">祖父母から探索 (祖父母を指定)</span>
                             <span id="gen-label-match" style="display:none;">片親系統を指定</span>
                             <span id="gen-note-gp"
-                                style="display:block; font-size:0.8rem; color:#aaa; margin-top:2px;">※2枠まで空欄可</span>
+                                style="display:block; font-size:0.8rem; color:#aaa; margin-top:2px;">※空欄の枠は全候補から探索（全枠空欄も可）</span>
                         </label>
                         <button onclick="resetInputs('gen')"
                             style="font-size:0.75rem; padding:4px 8px; background:#444; border:none; color:#eee; border-radius:4px; cursor:pointer;">リセット</button>
@@ -524,12 +524,18 @@
                     </div>
                 </div>
 
-                <button class="action-btn" onclick="runGeneralSearch()">汎用探索</button>
+                <div id="gen-search-space" class="search-space-note"></div>
+                <button id="gen-run-btn" class="action-btn" onclick="runGeneralSearch()">汎用探索</button>
                 <div id="gen-loading" style="display:none; text-align:center; margin-top:20px;">
                     <div class="loader"></div>
-                    <div style="margin-top:10px; color:#aaa; font-size:0.9rem;">探索中... (数秒かかります)</div>
+                    <div id="gen-progress-text" style="margin-top:10px; color:#aaa; font-size:0.9rem;">探索中...</div>
+                    <div class="progress-track">
+                        <div id="gen-progress-bar" class="progress-bar"></div>
+                    </div>
+                    <button class="cancel-btn" onclick="cancelGeneralSearch(false)">中止</button>
                 </div>
                 <div id="gen-results" class="result-grid"></div>
+            </div>
         </section>
 
         <!-- Feature 5: Data Management -->
@@ -756,8 +762,9 @@
         </div>
     </div>
 
-    <script src="js/data.js"></script>
-    <script src="js/script.js"></script>
+    <script src="js/data.js?v=3"></script>
+    <script src="js/search-engine.js?v=3"></script>
+    <script src="js/script.js?v=3"></script>
 </body>
 
 </html>
