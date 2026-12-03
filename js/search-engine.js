@@ -40,8 +40,9 @@
         return true;
     }
 
-    // 祖父母2枠の候補ペア数
-    function countPairs(candA, candB) {
+    // 祖父母2枠の候補ペア数 (filter(a, b) が false のペアは数えない)
+    function countPairs(candA, candB, filter) {
+        if (filter) return buildPairs(candA, candB, filter).length / 2;
         const a = uniqSorted(candA);
         const b = uniqSorted(candB);
         if (sameList(a, b)) return a.length * (a.length + 1) / 2;
@@ -49,17 +50,21 @@
     }
 
     // 祖父母2枠の候補ペアを [a0, b0, a1, b1, ...] の形で返す
-    function buildPairs(candA, candB) {
+    // filter(a, b) を渡すと、それが true のペアだけを残す (例: レンタルは片方まで)
+    function buildPairs(candA, candB, filter) {
         const a = uniqSorted(candA);
         const b = uniqSorted(candB);
         const out = [];
+        const add = (x, y) => {
+            if (!filter || filter(x, y)) out.push(x, y);
+        };
         if (sameList(a, b)) {
             for (let i = 0; i < a.length; i++) {
-                for (let j = i; j < a.length; j++) out.push(a[i], a[j]);
+                for (let j = i; j < a.length; j++) add(a[i], a[j]);
             }
         } else {
             for (const x of a) {
-                for (const y of b) out.push(x, y);
+                for (const y of b) add(x, y);
             }
         }
         return Int32Array.from(out);
@@ -122,6 +127,7 @@
      *   mode:       'min' | 'count'
      *   threshold:  mode 'count' の目標相性値
      *   candidates: { f, ff, fm, m, mf, mm } 各枠の候補ID配列 (固定枠は要素1つ)
+     *   pairFilter: { father(a, b), mother(a, b) } 祖父母ペアの制約 (省略可)
      *   top:        既存の TopList (複数探索で上位を共有する場合)
      *   limit:      上位件数 (top 未指定時, 既定 10)
      * }
@@ -147,11 +153,14 @@
             if (lists[key].length === 0) empty = true;
         }
 
-        const fatherPairs = buildPairs(lists.ff, lists.fm);
-        const shareSide = sameList(lists.ff, lists.mf) && sameList(lists.fm, lists.mm);
-        const motherPairs = shareSide ? fatherPairs : buildPairs(lists.mf, lists.mm);
+        const pairFilter = opts.pairFilter || {};
+        const fatherPairs = buildPairs(lists.ff, lists.fm, pairFilter.father);
+        const shareSide = sameList(lists.ff, lists.mf) && sameList(lists.fm, lists.mm)
+            && pairFilter.father === pairFilter.mother;
+        const motherPairs = shareSide ? fatherPairs : buildPairs(lists.mf, lists.mm, pairFilter.mother);
         const OF = fatherPairs.length / 2;
         const OM = motherPairs.length / 2;
+        if (OF === 0 || OM === 0) empty = true;
 
         const searchSpace = lists.f.length * lists.m.length * OF * OM;
 

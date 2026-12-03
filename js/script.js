@@ -6,11 +6,17 @@ let selectedMonsters = {
     gf_m: null, gf_mf: null, gf_mm: null,
     // 系統探索の固定枠
     lin_f: null, lin_ff: null, lin_fm: null,
-    lin_m: null, lin_mf: null, lin_mm: null
+    lin_m: null, lin_mf: null, lin_mm: null,
+    // 高潔探索の固定枠
+    ns_f: null, ns_ff: null, ns_fm: null,
+    ns_m: null, ns_mf: null, ns_mm: null
 };
 
-// 系統探索: 育成モンスター (子)。1体でも複数でもよい
-let lineageChildren = new Set();
+// 系統探索・高潔探索: 育成モンスター (子)。1体でも複数でもよい
+let searchChildren = { lin: new Set(), ns: new Set() };
+
+// 高潔探索: 所持しているノーブル (血統ごと)
+let ownedNobleMonsters = new Set();
 
 // 系統探索: 父親側・母親側の除外
 let excludedFatherMonsters = new Set(); // 父親側除外
@@ -20,6 +26,7 @@ let detailExclusionTarget = null; // 'father' or 'mother' (モーダルのター
 // --- Init ---
 document.addEventListener('DOMContentLoaded', () => {
     loadFromLocalStorage();
+    initBloodlineData(); // 血統データ初期化 (ノーブル判定に使うので先に読む)
     renderMonstersToModal();
     renderDetailExclusionModal();
     updateAllPlaceholders();
@@ -27,8 +34,8 @@ document.addEventListener('DOMContentLoaded', () => {
     syncSliderLabels();
     initPatchSystem(); // Initialize Data/Patch System
     initNobleData();
-    initBloodlineData(); // 血統データ初期化
-    updateLineageChildUI();
+    SEARCH_TABS.forEach(updateSearchChildUI);
+    updateOwnedNobleUI();
 });
 
 function syncSliderLabels() {
@@ -117,18 +124,25 @@ function runGiftSearch() {
 }
 
 // =============================================================
-// --- 系統探索 (旧 補完探索・詳細探索・汎用探索を統合) ---
+// --- 探索タブ共通 (系統探索・高潔探索) ---
 // =============================================================
 // 育成モンスター(子)を1体以上選び、固定枠以外の親・祖父母を探索する。
 //   子1体     : その子の相性値を最大化
 //   子2体以上 : 目標相性値「指定なし」→ 選んだ子全員の最低値を最大化
 //               目標相性値を指定     → その値以上になる子の数を最大化
 // 計算は js/search-engine.js (分枝限定法) で厳密に行う。
+//
+// タブごとの違い (要素IDの接頭辞 'lin' / 'ns'):
+//   系統探索 (lin): 父親側・母親側の除外で候補を絞る
+//   高潔探索 (ns) : ノーブルのみ。父母は所持ノーブル、祖父母は各側1体まで未所持(レンタル)可
 
-const LINEAGE_TARGET_NONE = 349;    // 目標相性値スライダーの左端 = 指定なし
-const LINEAGE_TARGET_DEFAULT = 420; // 目標相性値の基準
+const SEARCH_TABS = ['lin', 'ns'];
+const SEARCH_TARGET_NONE = 349;    // 目標相性値スライダーの左端 = 指定なし
+const SEARCH_TARGET_DEFAULT = 420; // 目標相性値の基準
+const SLOT_KEYS = ['f', 'ff', 'fm', 'm', 'mf', 'mm'];
+const SLOT_LABELS = { f: '父親', ff: '父親側の祖父', fm: '父親側の祖母', m: '母親', mf: '母親側の祖父', mm: '母親側の祖母' };
 
-let activeLineageSearch = null; // 実行中の探索
+let activeSearches = { lin: null, ns: null }; // 実行中の探索
 
 // 除外セットに含まれないモンスターIDの一覧
 function getValidMonsters(excludedSet) {
@@ -153,63 +167,142 @@ function formatJapaneseCount(n) {
     return String(n);
 }
 
+function getSlot(tab, key) {
+    return selectedMonsters[`${tab}_${key}`];
+}
+
+// --- ノーブル・所持状況 ---
+
+// データタブの血統データ (ノーブル列) でノーブルかどうかを判定
+function isNobleMonster(id) {
+    const name = MONSTER_NAMES[id];
+    const data = currentBloodlineData[name];
+    return data ? data['ノーブル'] === true : NOBLE_MONSTER_NAMES.includes(name);
+}
+
+function getNobleMonsters() {
+    return MONSTER_NAMES.map((_, i) => i).filter(isNobleMonster);
+}
+
+// 高潔探索の候補と制約
+function getNobleSearchPool() {
+    const nobles = getNobleMonsters();
+    const owned = nobles.filter(id => ownedNobleMonsters.has(id));
+    const unowned = new Set(nobles.filter(id => !ownedNobleMonsters.has(id)));
+    // 祖父母は各側2体のうち1体まで未所持 (レンタル)
+    const rentalFilter = (a, b) => !(unowned.has(a) && unowned.has(b));
+    return { nobles, owned, unowned, rentalFilter };
+}
+
+// --- 探索条件 ---
+
 // 目標相性値 (子が2体以上で指定ありのときだけ数値、それ以外は null)
-function getLineageTarget() {
-    if (lineageChildren.size < 2) return null;
-    const slider = document.getElementById('lin-target-val');
-    const v = slider ? Number(slider.value) : LINEAGE_TARGET_NONE;
-    return v > LINEAGE_TARGET_NONE ? v : null;
+function getSearchTarget(tab) {
+    if (searchChildren[tab].size < 2) return null;
+    const slider = document.getElementById(`${tab}-target-val`);
+    const v = slider ? Number(slider.value) : SEARCH_TARGET_NONE;
+    return v > SEARCH_TARGET_NONE ? v : null;
 }
 
 // 評価方法と評価対象の子
-function getLineageObjective() {
-    const children = Array.from(lineageChildren).sort((a, b) => a - b);
-    const threshold = getLineageTarget();
+function getSearchObjective(tab) {
+    const children = Array.from(searchChildren[tab]).sort((a, b) => a - b);
+    const threshold = getSearchTarget(tab);
     if (threshold !== null) return { mode: 'count', children, threshold };
     return { mode: 'min', children, threshold: null };
 }
 
-// 各枠の候補。固定枠はその1体、空欄枠はその側で除外されていない全モンスター
-function buildLineageCandidates() {
+// 各枠の候補 (固定枠はその1体) と祖父母ペアの制約
+function buildSearchSpec(tab) {
+    const pick = (key, list) => {
+        const id = getSlot(tab, key);
+        return id !== null ? [id] : list;
+    };
+    if (tab === 'ns') {
+        const pool = getNobleSearchPool();
+        return {
+            candidates: {
+                f: pick('f', pool.owned), ff: pick('ff', pool.nobles), fm: pick('fm', pool.nobles),
+                m: pick('m', pool.owned), mf: pick('mf', pool.nobles), mm: pick('mm', pool.nobles)
+            },
+            pairFilter: { father: pool.rentalFilter, mother: pool.rentalFilter },
+            rentalSet: pool.unowned
+        };
+    }
     const validFather = getValidMonsters(excludedFatherMonsters);
     const validMother = getValidMonsters(excludedMotherMonsters);
-    const s = selectedMonsters;
-    const pick = (id, valid) => (id !== null ? [id] : valid);
     return {
-        f: pick(s.lin_f, validFather),
-        ff: pick(s.lin_ff, validFather),
-        fm: pick(s.lin_fm, validFather),
-        m: pick(s.lin_m, validMother),
-        mf: pick(s.lin_mf, validMother),
-        mm: pick(s.lin_mm, validMother)
+        candidates: {
+            f: pick('f', validFather), ff: pick('ff', validFather), fm: pick('fm', validFather),
+            m: pick('m', validMother), mf: pick('mf', validMother), mm: pick('mm', validMother)
+        },
+        pairFilter: null,
+        rentalSet: null
     };
 }
 
+// 高潔探索の入力チェック。問題があればメッセージを返す
+function validateNobleSearch() {
+    const pool = getNobleSearchPool();
+    if (pool.owned.length === 0) {
+        return "所持ノーブルが設定されていません。\n「所持ノーブル」の設定を開いて、所持しているノーブルを選んでください。";
+    }
+    for (const key of SLOT_KEYS) {
+        const id = getSlot('ns', key);
+        if (id === null) continue;
+        if (!isNobleMonster(id)) {
+            return `${SLOT_LABELS[key]}にノーブル以外のモンスター（${MONSTER_NAMES[id]}）が入っています。`;
+        }
+        if ((key === 'f' || key === 'm') && pool.unowned.has(id)) {
+            return `${SLOT_LABELS[key]}（${MONSTER_NAMES[id]}）は未所持です。\n父母には所持しているノーブルだけを使えます。`;
+        }
+    }
+    for (const [side, a, b] of [['父親側', 'ff', 'fm'], ['母親側', 'mf', 'mm']]) {
+        const x = getSlot('ns', a), y = getSlot('ns', b);
+        if (x !== null && y !== null && pool.unowned.has(x) && pool.unowned.has(y)) {
+            return `${side}の祖父母に未所持のノーブルが2体入っています。\nレンタルできるのは各側1体までです。`;
+        }
+    }
+    return null;
+}
+
 // 総当たりした場合の組合せ数 (祖父/祖母の入れ替えは同一視)
-function estimateSearchSpace(c) {
+function estimateSearchSpace(spec) {
+    const c = spec.candidates;
+    const pf = spec.pairFilter || {};
     return c.f.length * c.m.length
-        * LineageSearch.countPairs(c.ff, c.fm)
-        * LineageSearch.countPairs(c.mf, c.mm);
+        * LineageSearch.countPairs(c.ff, c.fm, pf.father)
+        * LineageSearch.countPairs(c.mf, c.mm, pf.mother);
 }
 
 // 探索空間の目安を表示
-function updateLineageEstimate() {
-    const el = document.getElementById('lin-search-space');
+function updateSearchEstimate(tab) {
+    const el = document.getElementById(`${tab}-search-space`);
     if (!el || typeof LineageSearch === 'undefined') return;
-    const space = estimateSearchSpace(buildLineageCandidates());
+    if (tab === 'ns' && getNobleSearchPool().owned.length === 0) {
+        el.innerText = '所持ノーブルを設定すると探索できます';
+        return;
+    }
+    const space = estimateSearchSpace(buildSearchSpec(tab));
     el.innerText = space > 0
         ? `探索空間: ${space >= 1e4 ? '約' : ''}${formatJapaneseCount(space)}通り（枝刈りで厳密解を探索します）`
-        : '探索候補がありません（除外モンスターの設定を確認してください）';
+        : (tab === 'ns'
+            ? '探索候補がありません（固定枠と所持ノーブルの設定を確認してください）'
+            : '探索候補がありません（除外モンスターの設定を確認してください）');
+}
+
+function updateAllSearchEstimates() {
+    SEARCH_TABS.forEach(updateSearchEstimate);
 }
 
 // --- 目標相性値スライダー ---
-function onLineageTargetInput() {
-    const slider = document.getElementById('lin-target-val');
-    const disp = document.getElementById('lin-target-val-disp');
-    const note = document.getElementById('lin-target-note');
+function onSearchTargetInput(tab) {
+    const slider = document.getElementById(`${tab}-target-val`);
+    const disp = document.getElementById(`${tab}-target-val-disp`);
+    const note = document.getElementById(`${tab}-target-note`);
     if (!slider) return;
     const v = Number(slider.value);
-    const none = v <= LINEAGE_TARGET_NONE;
+    const none = v <= SEARCH_TARGET_NONE;
     if (disp) {
         disp.innerText = none ? '指定なし' : String(v);
         disp.classList.toggle('is-none', none);
@@ -219,38 +312,38 @@ function onLineageTargetInput() {
             ? '選んだ子全員の最低値が最大になる組合せを探索します'
             : `選んだ子のうち、相性値が${v}以上になる数が最大の組合せを探索します（秘伝・ノーブルの加算なしの値で判定）`;
     }
-    updateLineageModeUI();
+    updateSearchModeUI(tab);
 }
 
 // −/＋ボタン。「指定なし」から＋で基準値 420 へ、最小値から−で「指定なし」へ
-function adjustLineageTarget(delta) {
-    const slider = document.getElementById('lin-target-val');
+function adjustSearchTarget(tab, delta) {
+    const slider = document.getElementById(`${tab}-target-val`);
     if (!slider) return;
     let v = Number(slider.value);
-    if (v <= LINEAGE_TARGET_NONE && delta > 0) {
-        v = LINEAGE_TARGET_DEFAULT;
+    if (v <= SEARCH_TARGET_NONE && delta > 0) {
+        v = SEARCH_TARGET_DEFAULT;
     } else {
         v = Math.min(Number(slider.max), Math.max(Number(slider.min), v + delta));
     }
     slider.value = v;
-    onLineageTargetInput();
+    onSearchTargetInput(tab);
 }
 
 // 子の数・目標相性値に応じて表示する項目を切り替える
-function updateLineageModeUI() {
-    const multi = lineageChildren.size >= 2;
-    const targetArea = document.getElementById('lin-target-val-area');
+function updateSearchModeUI(tab) {
+    const multi = searchChildren[tab].size >= 2;
+    const targetArea = document.getElementById(`${tab}-target-val-area`);
     if (targetArea) targetArea.style.display = multi ? 'block' : 'none';
     // 推奨秘伝数は「最低値 (1体ならその値)」を目標シンボルへ届かせる計算なので、数の最大化では使わない
-    const symbolArea = document.getElementById('lin-symbol-area');
-    if (symbolArea) symbolArea.style.display = getLineageTarget() === null ? 'block' : 'none';
+    const symbolArea = document.getElementById(`${tab}-symbol-area`);
+    if (symbolArea) symbolArea.style.display = getSearchTarget(tab) === null ? 'block' : 'none';
 }
 
 // 育成モンスター(子)ボタンの表示を更新
-function updateLineageChildUI() {
-    const btn = document.getElementById('lin-child-btn');
+function updateSearchChildUI(tab) {
+    const btn = document.getElementById(`${tab}-child-btn`);
     if (btn) {
-        const ids = Array.from(lineageChildren).sort((a, b) => a - b);
+        const ids = Array.from(searchChildren[tab]).sort((a, b) => a - b);
         btn.classList.toggle('placeholder', ids.length === 0);
         btn.classList.toggle('multi', ids.length >= 2);
         if (ids.length === 0) {
@@ -264,60 +357,74 @@ function updateLineageChildUI() {
             btn.innerHTML = `<div class="child-icons">${icons}</div><div class="child-count">${label}</div>`;
         }
     }
-    onLineageTargetInput();
+    onSearchTargetInput(tab);
 }
 
-// 固定枠と除外設定を父親側・母親側で入れ替える
-function swapLineageSides() {
+// 固定枠を父親側・母親側で入れ替える (系統探索は除外設定も入れ替える)
+function swapSearchSides(tab) {
     const s = selectedMonsters;
-    [s.lin_f, s.lin_m] = [s.lin_m, s.lin_f];
-    [s.lin_ff, s.lin_mf] = [s.lin_mf, s.lin_ff];
-    [s.lin_fm, s.lin_mm] = [s.lin_mm, s.lin_fm];
-    [excludedFatherMonsters, excludedMotherMonsters] = [excludedMotherMonsters, excludedFatherMonsters];
+    for (const [a, b] of [['f', 'm'], ['ff', 'mf'], ['fm', 'mm']]) {
+        [s[`${tab}_${a}`], s[`${tab}_${b}`]] = [s[`${tab}_${b}`], s[`${tab}_${a}`]];
+    }
+    if (tab === 'lin') {
+        [excludedFatherMonsters, excludedMotherMonsters] = [excludedMotherMonsters, excludedFatherMonsters];
+    }
     saveToLocalStorage();
     updateAllPlaceholders();
     updateDetailExclusionCounts();
 }
 
+// --- 実行 ---
+
 // 実行中の探索を止める (discard=true なら結果を表示しない)
-function cancelLineageSearch(discard) {
-    const runner = activeLineageSearch;
+function cancelSearch(tab, discard) {
+    const runner = activeSearches[tab];
     if (!runner) return;
     runner.discard = !!discard;
     runner.cancel();
 }
 
-function runLineageSearch() {
-    if (activeLineageSearch) return; // 実行中
+function runSearch(tab) {
+    if (activeSearches[tab]) return; // 実行中
 
-    const objective = getLineageObjective();
+    const objective = getSearchObjective(tab);
     if (objective.children.length === 0) {
         alert("育成モンスター(子)を選択してください");
         return;
     }
+    if (tab === 'ns') {
+        const problem = validateNobleSearch();
+        if (problem) {
+            alert(problem);
+            return;
+        }
+    }
 
-    const candidates = buildLineageCandidates();
-    const space = estimateSearchSpace(candidates);
+    const spec = buildSearchSpec(tab);
+    const space = estimateSearchSpace(spec);
     if (space === 0) {
-        alert("探索候補がありません（除外モンスターの設定を確認してください）");
+        alert(tab === 'ns'
+            ? "探索候補がありません（固定枠と所持ノーブルの設定を確認してください）"
+            : "探索候補がありません（除外モンスターの設定を確認してください）");
         return;
     }
 
-    const targetSymbol = Number(document.getElementById('lin-target-symbol').value);
+    const targetSymbol = Number(document.getElementById(`${tab}-target-symbol`).value);
     const search = LineageSearch.createSearch({
         matrix: snapshotMatrix(),
         children: objective.children,
         mode: objective.mode,
         threshold: objective.threshold || 0,
-        candidates: candidates,
+        candidates: spec.candidates,
+        pairFilter: spec.pairFilter || undefined,
         limit: 10
     });
 
-    const loadingDiv = document.getElementById('lin-loading');
-    const resultContainer = document.getElementById('lin-results');
-    const runBtn = document.getElementById('lin-run-btn');
-    const progressText = document.getElementById('lin-progress-text');
-    const progressBar = document.getElementById('lin-progress-bar');
+    const loadingDiv = document.getElementById(`${tab}-loading`);
+    const resultContainer = document.getElementById(`${tab}-results`);
+    const runBtn = document.getElementById(`${tab}-run-btn`);
+    const progressText = document.getElementById(`${tab}-progress-text`);
+    const progressBar = document.getElementById(`${tab}-progress-bar`);
 
     resultContainer.innerHTML = '';
     if (runBtn) runBtn.disabled = true;
@@ -335,12 +442,12 @@ function runLineageSearch() {
     const showTimer = setTimeout(() => { loadingDiv.style.display = 'block'; }, 150);
 
     const runner = LineageSearch.runChunked([search], { onProgress: setProgress });
-    activeLineageSearch = runner;
+    activeSearches[tab] = runner;
 
     const finishUI = () => {
         clearTimeout(showTimer);
-        if (activeLineageSearch !== runner) return;
-        activeLineageSearch = null;
+        if (activeSearches[tab] !== runner) return;
+        activeSearches[tab] = null;
         loadingDiv.style.display = 'none';
         if (runBtn) runBtn.disabled = false;
     };
@@ -370,10 +477,12 @@ function runLineageSearch() {
             return { combo, val: e.p, avg: e.s / childCount, items: recItems, bonus };
         });
 
-        renderLineageResults('lin-results', results, {
+        renderSearchResults(`${tab}-results`, results, {
             mode: objective.mode,
             children: objective.children,
             threshold: objective.threshold,
+            rentalSet: spec.rentalSet,
+            filePrefix: tab === 'ns' ? 'noble' : 'lineage',
             cancelled: result.cancelled,
             elapsed: result.elapsed,
             space: space
@@ -383,6 +492,73 @@ function runLineageSearch() {
         console.error(err);
         alert("探索中にエラーが発生しました: " + (err && err.message ? err.message : err));
     });
+}
+
+// --- 所持ノーブルの設定 ---
+
+function openOwnedModal() {
+    renderOwnedModal();
+    document.getElementById('owned-modal').classList.add('open');
+}
+
+function closeOwnedModal() {
+    document.getElementById('owned-modal').classList.remove('open');
+}
+
+function toggleOwnedNoble(idx) {
+    if (ownedNobleMonsters.has(idx)) {
+        ownedNobleMonsters.delete(idx);
+    } else {
+        ownedNobleMonsters.add(idx);
+    }
+    saveToLocalStorage();
+    renderOwnedModal();
+    updateOwnedNobleUI();
+}
+
+function setAllOwnedNobles(owned) {
+    getNobleMonsters().forEach(id => {
+        if (owned) ownedNobleMonsters.add(id);
+        else ownedNobleMonsters.delete(id);
+    });
+    saveToLocalStorage();
+    renderOwnedModal();
+    updateOwnedNobleUI();
+}
+
+function renderOwnedModal() {
+    const grid = document.getElementById('owned-grid');
+    if (!grid) return;
+    const nobles = getNobleMonsters();
+    if (nobles.length === 0) {
+        grid.innerHTML = '<div style="grid-column:1/-1; text-align:center; color:#888; font-size:0.85rem;">ノーブルのモンスターがいません（データタブの血統データで設定できます）</div>';
+        return;
+    }
+    grid.innerHTML = nobles.map(id => {
+        const name = MONSTER_NAMES[id];
+        const owned = ownedNobleMonsters.has(id);
+        return `
+        <div class="modal-item owned-item ${owned ? 'is-owned' : 'is-unowned'}" onclick="toggleOwnedNoble(${id})">
+            <img src="images/${name}.png" alt="${name}" style="width:32px; height:32px;">
+            <div>${name}</div>
+            <div class="owned-state">${owned ? '所持' : '未所持'}</div>
+        </div>`;
+    }).join('');
+}
+
+// 高潔探索画面の所持状況の表示を更新
+function updateOwnedNobleUI() {
+    const pool = getNobleSearchPool();
+    const countEl = document.getElementById('ns-owned-count');
+    if (countEl) countEl.innerText = `所持 ${pool.owned.length}体 / 未所持 ${pool.unowned.size}体`;
+    const icons = (ids) => ids.length
+        ? ids.map(id => `<img src="images/${MONSTER_NAMES[id]}.png" class="owned-icon" title="${MONSTER_NAMES[id]}">`).join('')
+        : '<span class="owned-none">なし</span>';
+    const ownedEl = document.getElementById('ns-owned-icons');
+    if (ownedEl) ownedEl.innerHTML = icons(pool.owned);
+    const unownedEl = document.getElementById('ns-unowned-icons');
+    if (unownedEl) unownedEl.innerHTML = icons(Array.from(pool.unowned));
+    updateSearchEstimate('ns');
 }
 
 // --- UI Helpers ---
@@ -399,14 +575,15 @@ function resetInputs(feature) {
         onNobleInput(0); // ★モードでも表示を正しく戻す
         document.getElementById('gift-results').innerHTML = '';
     }
-    if (feature === 'lineage') {
-        cancelLineageSearch(true);
-        lineageChildren.clear();
-        ['lin_f', 'lin_ff', 'lin_fm', 'lin_m', 'lin_mf', 'lin_mm'].forEach(k => { selectedMonsters[k] = null; });
-        document.getElementById('lin-target-val').value = LINEAGE_TARGET_NONE;
-        document.getElementById('lin-target-symbol').value = "999";
-        document.getElementById('lin-results').innerHTML = '';
-        updateLineageChildUI();
+    if (SEARCH_TABS.includes(feature)) {
+        const tab = feature;
+        cancelSearch(tab, true);
+        searchChildren[tab].clear();
+        SLOT_KEYS.forEach(k => { selectedMonsters[`${tab}_${k}`] = null; });
+        document.getElementById(`${tab}-target-val`).value = SEARCH_TARGET_NONE;
+        document.getElementById(`${tab}-target-symbol`).value = "999";
+        document.getElementById(`${tab}-results`).innerHTML = '';
+        updateSearchChildUI(tab);
     }
     saveToLocalStorage();
     updateAllPlaceholders();
@@ -427,6 +604,8 @@ let currentModalTarget = null;
 
 function openMonsterModal(slotKey) {
     currentModalTarget = slotKey;
+    // 高潔探索の枠はノーブルだけを表示する
+    renderMonstersToModal(slotKey.startsWith('ns_') ? 'noble' : 'all');
     document.getElementById('monster-modal').classList.add('open');
 }
 
@@ -462,7 +641,7 @@ function updateDetailExclusionCounts() {
     renderIcons('exclusion-icons-det-f', excludedFatherMonsters);
     renderIcons('exclusion-icons-det-m', excludedMotherMonsters);
 
-    updateLineageEstimate();
+    updateSearchEstimate('lin');
 }
 
 function updateAllPlaceholders() {
@@ -479,11 +658,15 @@ function updateAllPlaceholders() {
             el.classList.add('placeholder');
         }
     }
-    updateLineageEstimate();
+    updateAllSearchEstimates();
 }
 
-function renderMonstersToModal() {
+// filter: 'all' (全血統) / 'noble' (ノーブルのみ。未所持には印を付ける)
+function renderMonstersToModal(filter = 'all') {
     const grid = document.getElementById('modal-grid');
+    const nobleOnly = filter === 'noble';
+    const title = document.getElementById('monster-modal-title');
+    if (title) title.innerText = nobleOnly ? 'ノーブルを選択' : 'モンスターを選択';
     // Add "Empty" option first
     const emptyOption = `
         <div class="modal-item" onclick="selectMonster(null)" style="background:#444; border:1px dashed #777;">
@@ -494,14 +677,19 @@ function renderMonstersToModal() {
         </div>
     `;
 
-    const monsterOptions = MONSTER_NAMES.map((name, idx) => `
-        <div class="modal-item" onclick="selectMonster(${idx})">
+    const ids = nobleOnly ? getNobleMonsters() : MONSTER_NAMES.map((_, i) => i);
+    const monsterOptions = ids.map(idx => {
+        const name = MONSTER_NAMES[idx];
+        const unowned = nobleOnly && !ownedNobleMonsters.has(idx);
+        return `
+        <div class="modal-item ${unowned ? 'is-unowned' : ''}" onclick="selectMonster(${idx})">
             <div>
                 <img src="images/${name}.png" alt="${name}" style="width:32px; height:32px; display:block; margin:0 auto;"><br>
                 ${name}
+                ${unowned ? '<div class="owned-state">未所持</div>' : ''}
             </div>
-        </div>
-    `).join('');
+        </div>`;
+    }).join('');
 
     grid.innerHTML = emptyOption + monsterOptions;
 }
@@ -601,16 +789,18 @@ function renderResults(containerId, list, context) {
 
 // --- 育成モンスター(子)の選択 ---
 let childPickMode = 'single'; // 'single': タップした1体を選択 / 'multi': タップで選択・解除
+let childModalTab = 'lin';    // どの探索タブの子を選んでいるか
 
-function openChildModal() {
-    setChildPickMode(lineageChildren.size >= 2 ? 'multi' : 'single');
+function openChildModal(tab) {
+    childModalTab = tab;
+    setChildPickMode(searchChildren[tab].size >= 2 ? 'multi' : 'single');
     document.getElementById('child-modal').classList.add('open');
 }
 
 function closeChildModal() {
     document.getElementById('child-modal').classList.remove('open');
     saveToLocalStorage();
-    updateLineageChildUI();
+    updateSearchChildUI(childModalTab);
 }
 
 function setChildPickMode(mode) {
@@ -626,25 +816,26 @@ function setChildPickMode(mode) {
 
 function pickChild(idx) {
     if (childPickMode === 'single') {
-        lineageChildren = new Set([idx]);
+        searchChildren[childModalTab] = new Set([idx]);
         closeChildModal();
         return;
     }
-    if (lineageChildren.has(idx)) {
-        lineageChildren.delete(idx);
+    const children = searchChildren[childModalTab];
+    if (children.has(idx)) {
+        children.delete(idx);
     } else {
-        lineageChildren.add(idx);
+        children.add(idx);
     }
     renderChildModal();
 }
 
 function selectAllChildren() {
-    for (let i = 0; i < MONSTER_NAMES.length; i++) lineageChildren.add(i);
+    for (let i = 0; i < MONSTER_NAMES.length; i++) searchChildren[childModalTab].add(i);
     renderChildModal();
 }
 
 function clearAllChildren() {
-    lineageChildren.clear();
+    searchChildren[childModalTab].clear();
     renderChildModal();
 }
 
@@ -661,15 +852,16 @@ const GROUP_INDICES = {
 function selectGroup(groupKey) {
     const indices = GROUP_INDICES[groupKey];
     if (!indices) return;
-    for (let idx of indices) lineageChildren.add(idx);
+    for (let idx of indices) searchChildren[childModalTab].add(idx);
     renderChildModal();
 }
 
 function renderChildModal() {
     const grid = document.getElementById('child-grid');
     if (!grid) return;
+    const children = searchChildren[childModalTab];
     grid.innerHTML = MONSTER_NAMES.map((name, i) => {
-        const selected = lineageChildren.has(i);
+        const selected = children.has(i);
         const style = selected ? 'border:2px solid var(--accent-color); background:#333;' : '';
         return `
         <div class="modal-item" style="${style}" onclick="pickChild(${i})">
@@ -677,14 +869,16 @@ function renderChildModal() {
             <div>${name}</div>
         </div>`;
     }).join('');
-    document.getElementById('child-count').innerText = `${lineageChildren.size}体 選択中`;
+    document.getElementById('child-count').innerText = `${children.size}体 選択中`;
 }
 
 
 function saveToLocalStorage() {
     try {
         localStorage.setItem('mf_sim_data', JSON.stringify(selectedMonsters));
-        localStorage.setItem('mf_sim_lineage_children', JSON.stringify(Array.from(lineageChildren)));
+        localStorage.setItem('mf_sim_lineage_children', JSON.stringify(Array.from(searchChildren.lin)));
+        localStorage.setItem('mf_sim_noble_children', JSON.stringify(Array.from(searchChildren.ns)));
+        localStorage.setItem('mf_sim_owned_nobles', JSON.stringify(Array.from(ownedNobleMonsters)));
         localStorage.setItem('mf_sim_excluded_father', JSON.stringify(Array.from(excludedFatherMonsters)));
         localStorage.setItem('mf_sim_excluded_mother', JSON.stringify(Array.from(excludedMotherMonsters)));
     } catch (e) {
@@ -725,13 +919,17 @@ function loadFromLocalStorage() {
                 selectedMonsters[`lin_${k}`] = isValidMonsterId(v) ? v : null;
             });
             const child = parsed[`${prefix}_child`];
-            if (isValidMonsterId(child)) lineageChildren = new Set([child]);
+            if (isValidMonsterId(child)) searchChildren.lin = new Set([child]);
             migrated = true;
         }
     }
 
     const children = readStoredJSON('mf_sim_lineage_children');
-    if (children) lineageChildren = toIdSet(children);
+    if (children) searchChildren.lin = toIdSet(children);
+    const nobleChildren = readStoredJSON('mf_sim_noble_children');
+    if (nobleChildren) searchChildren.ns = toIdSet(nobleChildren);
+    const owned = readStoredJSON('mf_sim_owned_nobles');
+    if (owned) ownedNobleMonsters = toIdSet(owned);
     const exFData = readStoredJSON('mf_sim_excluded_father');
     if (exFData) excludedFatherMonsters = toIdSet(exFData);
     const exMData = readStoredJSON('mf_sim_excluded_mother');
@@ -849,10 +1047,11 @@ window.showResultTab = function (containerId, tabName) {
     if (activeTab) activeTab.classList.add('active');
 }
 
-// --- 系統探索の結果表示 ---
+// --- 系統探索・高潔探索の結果表示 ---
 // results: [{ combo: {f, ff, fm, m, mf, mm}, val, avg, items: {s3, s2, noble}, bonus }]
-// meta:    { mode: 'min'|'count', children: [...], threshold, cancelled, elapsed, space }
-function renderLineageResults(containerId, results, meta) {
+// meta:    { mode: 'min'|'count', children: [...], threshold, rentalSet, filePrefix, cancelled, elapsed, space }
+//          rentalSet があれば、その血統を「レンタル」(未所持) として表示する
+function renderSearchResults(containerId, results, meta) {
     const container = document.getElementById(containerId);
     const K = meta.children.length;
     const isCount = meta.mode === 'count';
@@ -895,8 +1094,12 @@ function renderLineageResults(containerId, results, meta) {
         </div>`;
     };
 
-    const miniCard = (id, label) =>
-        `<div class="mini-card"><img src="${imgOf(id)}" onerror="this.src=''"><div>${label}<br>${MONSTER_NAMES[id]}</div></div>`;
+    const rentalSet = meta.rentalSet || null;
+    const filePrefix = meta.filePrefix || 'lineage';
+    const miniCard = (id, label) => {
+        const rental = rentalSet && rentalSet.has(id);
+        return `<div class="mini-card${rental ? ' rental' : ''}">${rental ? '<span class="rental-badge">レンタル</span>' : ''}<img src="${imgOf(id)}" onerror="this.src=''"><div>${label}<br>${MONSTER_NAMES[id]}</div></div>`;
+    };
 
     const card = (r, cardId, showTargets) => `
         <div id="${cardId}" class="result-card-2x3">
@@ -952,14 +1155,14 @@ function renderLineageResults(containerId, results, meta) {
             </div>
             <div class="result-grid">${gridHTML}</div>
         </div>
-        ${actions(best, bestCapture, 'lineage_best')}`;
+        ${actions(best, bestCapture, `${filePrefix}_best`)}`;
 
     const top10Tab = results.map((r, i) => {
         const cardId = `${containerId}-top10-${i}`;
         return `<div style="position:relative;">
             <div style="position:absolute; top:5px; left:5px; font-weight:bold; color:#888; z-index:10;">#${i + 1}</div>
             ${card(r, cardId, K === 1)}
-            ${actions(r, cardId, `lineage_top${i + 1}`)}
+            ${actions(r, cardId, `${filePrefix}_top${i + 1}`)}
         </div>`;
     }).join('');
 
@@ -1574,12 +1777,8 @@ function toggleDetailExclusion(idx) {
 function selectNonNobleDetail() {
     const targetSet = getCurrentDetailSet();
     targetSet.clear();
-    MONSTER_NAMES.forEach((name, idx) => {
-        const data = currentBloodlineData[name];
-        const isNoble = data ? data['ノーブル'] === true : NOBLE_MONSTER_NAMES.includes(name);
-        if (!isNoble) {
-            targetSet.add(idx);
-        }
+    MONSTER_NAMES.forEach((_, idx) => {
+        if (!isNobleMonster(idx)) targetSet.add(idx);
     });
     renderDetailExclusionModal();
     saveToLocalStorage();
@@ -1720,6 +1919,8 @@ function toggleBloodlineCheck(name, aura, checked) {
     if (!currentBloodlineData[name]) return;
     currentBloodlineData[name][aura] = checked;
     saveBloodlineData();
+    // ノーブルの増減は高潔探索の候補に影響する
+    if (aura === 'ノーブル') updateOwnedNobleUI();
 }
 
 // =============================================================

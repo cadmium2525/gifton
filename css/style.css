@@ -266,8 +266,10 @@ button.action-btn:active {
     align-items: center;
     font-size: 0.7rem;
     gap: 4px;
-    width: 25%;
+    flex: 1;
+    min-width: 0;
     padding: 5px;
+    white-space: nowrap;
     cursor: pointer;
 }
 
@@ -311,7 +313,7 @@ button.action-btn:active {
 
 .modal-grid {
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 8px;
 }
 
@@ -1081,4 +1083,76 @@ button.action-btn:disabled {
 /* スライダー目盛りと説明文が重ならないように */
 .slider-wrapper + .input-note {
     margin-top: 12px;
+}
+
+/* --- 高潔探索 --- */
+.feature-lead {
+    font-size: 0.8rem;
+    color: #aaa;
+    line-height: 1.5;
+    margin: -4px 0 12px;
+}
+
+.owned-list-label {
+    font-size: 0.75rem;
+    color: #888;
+    margin-top: 10px;
+}
+
+.owned-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 3px;
+    border: 1px solid var(--accent-color);
+    background: #000;
+}
+
+.owned-list.unowned .owned-icon {
+    border-color: #555;
+    opacity: 0.6;
+}
+
+.owned-none {
+    font-size: 0.75rem;
+    color: #666;
+}
+
+/* 所持設定モーダル・モンスター選択 (ノーブルのみ) の所持状況 */
+.modal-item.is-owned {
+    border: 2px solid var(--accent-color);
+    background: #333;
+}
+
+.modal-item.is-unowned img {
+    opacity: 0.45;
+}
+
+.owned-state {
+    font-size: 0.65rem;
+    color: #888;
+    margin-top: 2px;
+}
+
+.modal-item.is-owned .owned-state {
+    color: var(--accent-color);
+    font-weight: bold;
+}
+
+/* 結果カード: 未所持 (レンタル) の祖父母 */
+.mini-card.rental {
+    position: relative;
+    border: 1px dashed #e67e22;
+}
+
+.rental-badge {
+    position: absolute;
+    top: -6px;
+    right: -4px;
+    background: #e67e22;
+    color: #fff;
+    font-size: 0.5rem;
+    font-weight: bold;
+    padding: 1px 4px;
+    border-radius: 6px;
+    line-height: 1.3;
 }
