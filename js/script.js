@@ -348,6 +348,14 @@ function updateSearchModeUI(tab) {
     if (symbolArea) symbolArea.style.display = getSearchTarget(tab) === null ? 'block' : 'none';
 }
 
+// 子のアイコンの大きさ。選んだ数が少ないほど大きく表示する
+function childIconSizeClass(count) {
+    if (count <= 8) return 'icons-xl';
+    if (count <= 16) return 'icons-l';
+    if (count <= 22) return 'icons-m';
+    return 'icons-s';
+}
+
 // 育成モンスター(子)ボタンの表示を更新
 function updateSearchChildUI(tab) {
     const btn = document.getElementById(`${tab}-child-btn`);
@@ -363,7 +371,7 @@ function updateSearchChildUI(tab) {
         } else {
             const icons = ids.map(id => `<img src="images/${MONSTER_NAMES[id]}.png" title="${MONSTER_NAMES[id]}" onerror="this.src=''">`).join('');
             const label = ids.length === MONSTER_NAMES.length ? `全血統 (${ids.length}体)` : `${ids.length}体`;
-            btn.innerHTML = `<div class="child-icons">${icons}</div><div class="child-count">${label}</div>`;
+            btn.innerHTML = `<div class="child-icons ${childIconSizeClass(ids.length)}">${icons}</div><div class="child-count">${label}</div>`;
         }
     }
     onSearchTargetInput(tab);
@@ -1102,7 +1110,7 @@ function renderSearchResults(containerId, results, meta) {
             return `<div class="result-target-line">対象: 全血統 (${K}体)</div>`;
         }
         const icons = meta.children.map(c => `<img src="${imgOf(c)}" title="${MONSTER_NAMES[c]}" onerror="this.src=''">`).join('');
-        return `<div class="result-target-line"><span>対象 ${K}体:</span>${icons}</div>`;
+        return `<div class="result-target-line ${childIconSizeClass(K)}"><span>対象 ${K}体:</span>${icons}</div>`;
     };
 
     // 評価値の見出し (推奨秘伝がある場合は加算後の値)
