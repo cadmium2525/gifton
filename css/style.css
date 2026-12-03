@@ -1098,6 +1098,7 @@ button.action-btn:disabled {
 }
 
 /* 探索結果へ自動スクロールしたときの上の余白 */
+#gift-results,
 #lin-results,
 #ns-results {
     scroll-margin-top: 10px;

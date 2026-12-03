@@ -116,6 +116,7 @@ function runGiftSearch() {
         };
 
         renderResults('gift-results', results, context);
+        scrollToResults(document.getElementById('gift-results'));
         return;
     }
 
@@ -1032,12 +1033,8 @@ function applyToTyrant(combo, items) {
     const giftTab = document.querySelector('a[onclick*="tab-gift"]');
     if (giftTab) giftTab.click();
 
-    // 5. Scroll & Run
+    // 5. 計算して結果までスクロール (結果の先頭に適用した組合せと秘伝数が表示される)
     setTimeout(() => {
-        const tyrantArea = document.getElementById('tyrant-calc');
-        if (tyrantArea) tyrantArea.scrollIntoView({ behavior: 'smooth' });
-
-        // Auto-run calculation
         runGiftSearch();
     }, 300);
 }
