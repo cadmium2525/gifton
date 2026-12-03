@@ -1,57 +1,35 @@
 
 // State
 let selectedMonsters = {
-    // Feature 1
+    // Gift / Tyrant
     gf_f: null, gf_ff: null, gf_fm: null,
     gf_m: null, gf_mf: null, gf_mm: null,
-    // Feature 2
-    opt_child: null,
-    // Feature 3: 補完探索
-    rev_child: null, rev_f: null, rev_ff: null, rev_fm: null, rev_m: null, rev_mf: null, rev_mm: null,
-    // Feature: 詳細探索
-    det_child: null, det_f: null, det_ff: null, det_fm: null, det_m: null, det_mf: null, det_mm: null,
-    // Feature 4
-    gen_ff: null, gen_fm: null, gen_mf: null, gen_mm: null,
-    // Feature 4: Matching Mode
-    gen_match_p: null, gen_match_gp1: null, gen_match_gp2: null
+    // 系統探索の固定枠
+    lin_f: null, lin_ff: null, lin_fm: null,
+    lin_m: null, lin_mf: null, lin_mm: null
 };
 
-// Target Bloodline State
-let searchTargetMode = 'all'; // 'all' or 'designated'
-let targetBloodlines = new Set(); // Stores IDs of selected monsters
+// 系統探索: 育成モンスター (子)。1体でも複数でもよい
+let lineageChildren = new Set();
 
-// Set of excluded IDs (共通)
-let excludedMonsters = new Set();
-
-// 詳細探索用の道別除外セット
+// 系統探索: 父親側・母親側の除外
 let excludedFatherMonsters = new Set(); // 父親側除外
 let excludedMotherMonsters = new Set(); // 母親側除外
-let detailExclusionTarget = null; // '父親側' or '母親側' (モーダルのターゲット)
+let detailExclusionTarget = null; // 'father' or 'mother' (モーダルのターゲット)
 
 // --- Init ---
 document.addEventListener('DOMContentLoaded', () => {
     loadFromLocalStorage();
     renderMonstersToModal();
-    renderExclusionModal();
     renderDetailExclusionModal();
     updateAllPlaceholders();
-    updateExclusionCounts();
     updateDetailExclusionCounts();
     syncSliderLabels();
     initPatchSystem(); // Initialize Data/Patch System
     initNobleData();
     initBloodlineData(); // 血統データ初期化
-    syncGeneralSearchForm();
+    updateLineageChildUI();
 });
-
-// ブラウザがリロード時に復元したフォーム状態と内部状態を揃える
-function syncGeneralSearchForm() {
-    toggleTargetMode();
-    const targetSlider = document.getElementById('gen-target-val');
-    const targetDisp = document.getElementById('gen-target-val-disp');
-    if (targetSlider && targetDisp) targetDisp.innerText = targetSlider.value;
-    updateGenSearchEstimate();
-}
 
 function syncSliderLabels() {
     const s3 = document.getElementById('secret3');
@@ -138,7 +116,19 @@ function runGiftSearch() {
     }
 }
 
-// --- 共通: 探索ヘルパー ---
+// =============================================================
+// --- 系統探索 (旧 補完探索・詳細探索・汎用探索を統合) ---
+// =============================================================
+// 育成モンスター(子)を1体以上選び、固定枠以外の親・祖父母を探索する。
+//   子1体     : その子の相性値を最大化
+//   子2体以上 : 目標相性値「指定なし」→ 選んだ子全員の最低値を最大化
+//               目標相性値を指定     → その値以上になる子の数を最大化
+// 計算は js/search-engine.js (分枝限定法) で厳密に行う。
+
+const LINEAGE_TARGET_NONE = 349;    // 目標相性値スライダーの左端 = 指定なし
+const LINEAGE_TARGET_DEFAULT = 420; // 目標相性値の基準
+
+let activeLineageSearch = null; // 実行中の探索
 
 // 除外セットに含まれないモンスターIDの一覧
 function getValidMonsters(excludedSet) {
@@ -154,25 +144,6 @@ function snapshotMatrix() {
     return COMPATIBILITY_MATRIX.map(row => row.slice());
 }
 
-// 育成モンスター1体に対する上位N件を厳密に求める
-// (祖父/祖母を入れ替えただけの重複組合せは除く)
-// candidates: { f, ff, fm, m, mf, mm } 各枠の候補ID配列 (固定枠は要素1つ)
-function searchSingleChildTop(childId, candidates, limit) {
-    const top = LineageSearch.createSearch({
-        matrix: snapshotMatrix(),
-        children: [childId],
-        mode: 'min',
-        candidates: candidates,
-        limit: limit || 10
-    }).runToCompletion();
-    return top.items.map(e => ({
-        f: e.f, ff: e.ff, fm: e.fm,
-        m: e.m, mf: e.mf, mm: e.mm,
-        child: childId,
-        rawScore: e.p
-    }));
-}
-
 // 大きな数を「万・億・兆」で表示
 function formatJapaneseCount(n) {
     const fmt = (v) => (Math.round(v * 10) / 10).toString();
@@ -182,184 +153,173 @@ function formatJapaneseCount(n) {
     return String(n);
 }
 
-// --- Feature 2: Optimization ---
-function runOptimization() {
-    const childId = selectedMonsters.opt_child;
-    const targetSymbolScore = Number(document.getElementById('target-symbol').value);
-
-    if (childId === null) {
-        alert("育成モンスター(子)を選択してください");
-        return;
-    }
-
-    const valid = getValidMonsters(excludedMonsters);
-    const topCombos = searchSingleChildTop(childId, {
-        f: valid, ff: valid, fm: valid,
-        m: valid, mf: valid, mm: valid
-    });
-
-    if (topCombos.length === 0) {
-        alert("有効な結果が見つかりませんでした (除外リストを確認してください)");
-        return;
-    }
-
-    renderTabbedResults('opt-results', topCombos, targetSymbolScore);
+// 目標相性値 (子が2体以上で指定ありのときだけ数値、それ以外は null)
+function getLineageTarget() {
+    if (lineageChildren.size < 2) return null;
+    const slider = document.getElementById('lin-target-val');
+    const v = slider ? Number(slider.value) : LINEAGE_TARGET_NONE;
+    return v > LINEAGE_TARGET_NONE ? v : null;
 }
 
-// --- Feature 3: Completion Search ---
-function runReverseOpt() {
-    const childId = selectedMonsters.rev_child;
-    if (childId === null) {
-        alert("育成モンスター(子)を選択してください");
-        return;
-    }
-
-    // 固定枠はその1体、空欄枠は除外されていない全モンスターが候補
-    const valid = getValidMonsters(excludedMonsters);
-    const pick = (id) => (id !== null ? [id] : valid);
-
-    const topCombos = searchSingleChildTop(childId, {
-        f: pick(selectedMonsters.rev_f),
-        ff: pick(selectedMonsters.rev_ff),
-        fm: pick(selectedMonsters.rev_fm),
-        m: pick(selectedMonsters.rev_m),
-        mf: pick(selectedMonsters.rev_mf),
-        mm: pick(selectedMonsters.rev_mm)
-    });
-
-    if (topCombos.length === 0) {
-        alert("探索候補が見つかりませんでした");
-        return;
-    }
-
-    const targetSymbolScore = Number(document.getElementById('target-symbol-rev').value);
-    renderTabbedResults('rev-opt-results', topCombos, targetSymbolScore);
+// 評価方法と評価対象の子
+function getLineageObjective() {
+    const children = Array.from(lineageChildren).sort((a, b) => a - b);
+    const threshold = getLineageTarget();
+    if (threshold !== null) return { mode: 'count', children, threshold };
+    return { mode: 'min', children, threshold: null };
 }
 
-// --- Feature 4: General Search ---
-// 祖父母から探索・マッチングモードとも、分枝限定法 (js/search-engine.js) で
-// 厳密な上位10件を求める。空欄枠の数に制限はなく、時間分割で実行するので
-// 画面は固まらず、途中で中止もできる。
-let activeGenSearch = null; // 実行中の汎用探索
-
-// 汎用探索の評価方法と評価対象の血統
-function getGeneralSearchObjective() {
-    const threshold = Number(document.getElementById('gen-target-val').value);
-    if (searchTargetMode === 'designated') {
-        // 血統指定: 対象血統の最低相性値 (最低保証) を最大化
-        return { mode: 'min', children: Array.from(targetBloodlines).sort((a, b) => a - b), threshold };
-    }
-    // 全血統: 目標相性値以上となる血統数を最大化
-    return { mode: 'count', children: MONSTER_NAMES.map((_, i) => i), threshold };
-}
-
-// 汎用探索の探索条件 (各枠の候補) を組み立てる
-function buildGeneralSearchSpecs() {
-    const valid = getValidMonsters(excludedMonsters);
-    const pick = (id) => (id !== null ? [id] : valid);
-    const mode = document.getElementById('gen_mode').value;
-
-    if (mode === 'matching') {
-        const p = selectedMonsters.gen_match_p;
-        const gp1 = selectedMonsters.gen_match_gp1;
-        const gp2 = selectedMonsters.gen_match_gp2;
-        if (p === null || gp1 === null || gp2 === null) {
-            return { error: "親・祖父・祖母の3体をすべて指定してください。" };
-        }
-        return {
-            specs: [
-                // 入力系統を父親側に置き、母親側を探索
-                { f: [p], ff: [gp1], fm: [gp2], m: valid, mf: valid, mm: valid },
-                // 入力系統を母親側に置き、父親側を探索
-                { f: valid, ff: valid, fm: valid, m: [p], mf: [gp1], mm: [gp2] }
-            ]
-        };
-    }
-
-    // 祖父母から探索: 親は常に探索、祖父母は空欄なら探索
+// 各枠の候補。固定枠はその1体、空欄枠はその側で除外されていない全モンスター
+function buildLineageCandidates() {
+    const validFather = getValidMonsters(excludedFatherMonsters);
+    const validMother = getValidMonsters(excludedMotherMonsters);
+    const s = selectedMonsters;
+    const pick = (id, valid) => (id !== null ? [id] : valid);
     return {
-        specs: [{
-            f: valid,
-            ff: pick(selectedMonsters.gen_ff),
-            fm: pick(selectedMonsters.gen_fm),
-            m: valid,
-            mf: pick(selectedMonsters.gen_mf),
-            mm: pick(selectedMonsters.gen_mm)
-        }]
+        f: pick(s.lin_f, validFather),
+        ff: pick(s.lin_ff, validFather),
+        fm: pick(s.lin_fm, validFather),
+        m: pick(s.lin_m, validMother),
+        mf: pick(s.lin_mf, validMother),
+        mm: pick(s.lin_mm, validMother)
     };
 }
 
-// 総当たりした場合の組合せ数
-function estimateSearchSpace(specs) {
-    return specs.reduce((total, c) =>
-        total + c.f.length * c.m.length
+// 総当たりした場合の組合せ数 (祖父/祖母の入れ替えは同一視)
+function estimateSearchSpace(c) {
+    return c.f.length * c.m.length
         * LineageSearch.countPairs(c.ff, c.fm)
-        * LineageSearch.countPairs(c.mf, c.mm), 0);
+        * LineageSearch.countPairs(c.mf, c.mm);
 }
 
 // 探索空間の目安を表示
-function updateGenSearchEstimate() {
-    const el = document.getElementById('gen-search-space');
+function updateLineageEstimate() {
+    const el = document.getElementById('lin-search-space');
     if (!el || typeof LineageSearch === 'undefined') return;
-    const built = buildGeneralSearchSpecs();
-    if (built.error) {
-        el.innerText = '';
-        return;
-    }
-    const space = estimateSearchSpace(built.specs);
+    const space = estimateSearchSpace(buildLineageCandidates());
     el.innerText = space > 0
         ? `探索空間: ${space >= 1e4 ? '約' : ''}${formatJapaneseCount(space)}通り（枝刈りで厳密解を探索します）`
         : '探索候補がありません（除外モンスターの設定を確認してください）';
 }
 
-// 実行中の汎用探索を止める (discard=true なら結果を表示しない)
-function cancelGeneralSearch(discard) {
-    const runner = activeGenSearch;
+// --- 目標相性値スライダー ---
+function onLineageTargetInput() {
+    const slider = document.getElementById('lin-target-val');
+    const disp = document.getElementById('lin-target-val-disp');
+    const note = document.getElementById('lin-target-note');
+    if (!slider) return;
+    const v = Number(slider.value);
+    const none = v <= LINEAGE_TARGET_NONE;
+    if (disp) {
+        disp.innerText = none ? '指定なし' : String(v);
+        disp.classList.toggle('is-none', none);
+    }
+    if (note) {
+        note.innerText = none
+            ? '選んだ子全員の最低値が最大になる組合せを探索します'
+            : `選んだ子のうち、相性値が${v}以上になる数が最大の組合せを探索します（秘伝・ノーブルの加算なしの値で判定）`;
+    }
+    updateLineageModeUI();
+}
+
+// −/＋ボタン。「指定なし」から＋で基準値 420 へ、最小値から−で「指定なし」へ
+function adjustLineageTarget(delta) {
+    const slider = document.getElementById('lin-target-val');
+    if (!slider) return;
+    let v = Number(slider.value);
+    if (v <= LINEAGE_TARGET_NONE && delta > 0) {
+        v = LINEAGE_TARGET_DEFAULT;
+    } else {
+        v = Math.min(Number(slider.max), Math.max(Number(slider.min), v + delta));
+    }
+    slider.value = v;
+    onLineageTargetInput();
+}
+
+// 子の数・目標相性値に応じて表示する項目を切り替える
+function updateLineageModeUI() {
+    const multi = lineageChildren.size >= 2;
+    const targetArea = document.getElementById('lin-target-val-area');
+    if (targetArea) targetArea.style.display = multi ? 'block' : 'none';
+    // 推奨秘伝数は「最低値 (1体ならその値)」を目標シンボルへ届かせる計算なので、数の最大化では使わない
+    const symbolArea = document.getElementById('lin-symbol-area');
+    if (symbolArea) symbolArea.style.display = getLineageTarget() === null ? 'block' : 'none';
+}
+
+// 育成モンスター(子)ボタンの表示を更新
+function updateLineageChildUI() {
+    const btn = document.getElementById('lin-child-btn');
+    if (btn) {
+        const ids = Array.from(lineageChildren).sort((a, b) => a - b);
+        btn.classList.toggle('placeholder', ids.length === 0);
+        btn.classList.toggle('multi', ids.length >= 2);
+        if (ids.length === 0) {
+            btn.innerHTML = '選択';
+        } else if (ids.length === 1) {
+            const name = MONSTER_NAMES[ids[0]];
+            btn.innerHTML = `<img src="images/${name}.png" onerror="this.src=''">${name}`;
+        } else {
+            const icons = ids.map(id => `<img src="images/${MONSTER_NAMES[id]}.png" title="${MONSTER_NAMES[id]}" onerror="this.src=''">`).join('');
+            const label = ids.length === MONSTER_NAMES.length ? `全血統 (${ids.length}体)` : `${ids.length}体`;
+            btn.innerHTML = `<div class="child-icons">${icons}</div><div class="child-count">${label}</div>`;
+        }
+    }
+    onLineageTargetInput();
+}
+
+// 固定枠と除外設定を父親側・母親側で入れ替える
+function swapLineageSides() {
+    const s = selectedMonsters;
+    [s.lin_f, s.lin_m] = [s.lin_m, s.lin_f];
+    [s.lin_ff, s.lin_mf] = [s.lin_mf, s.lin_ff];
+    [s.lin_fm, s.lin_mm] = [s.lin_mm, s.lin_fm];
+    [excludedFatherMonsters, excludedMotherMonsters] = [excludedMotherMonsters, excludedFatherMonsters];
+    saveToLocalStorage();
+    updateAllPlaceholders();
+    updateDetailExclusionCounts();
+}
+
+// 実行中の探索を止める (discard=true なら結果を表示しない)
+function cancelLineageSearch(discard) {
+    const runner = activeLineageSearch;
     if (!runner) return;
     runner.discard = !!discard;
     runner.cancel();
 }
 
-function runGeneralSearch() {
-    if (activeGenSearch) return; // 実行中
+function runLineageSearch() {
+    if (activeLineageSearch) return; // 実行中
 
-    const objective = getGeneralSearchObjective();
-    if (objective.mode === 'min' && objective.children.length === 0) {
-        alert("育成対象が選択されていません。「対象モンスターを選択」から血統を指定してください。");
+    const objective = getLineageObjective();
+    if (objective.children.length === 0) {
+        alert("育成モンスター(子)を選択してください");
         return;
     }
 
-    const built = buildGeneralSearchSpecs();
-    if (built.error) {
-        alert(built.error);
-        return;
-    }
-
-    const matrix = snapshotMatrix();
-    const top = new LineageSearch.TopList(10);
-    const searches = built.specs.map(candidates => LineageSearch.createSearch({
-        matrix: matrix,
-        children: objective.children,
-        mode: objective.mode,
-        threshold: objective.threshold,
-        candidates: candidates,
-        top: top
-    }));
-    const space = searches.reduce((a, s) => a + s.searchSpace, 0);
+    const candidates = buildLineageCandidates();
+    const space = estimateSearchSpace(candidates);
     if (space === 0) {
         alert("探索候補がありません（除外モンスターの設定を確認してください）");
         return;
     }
 
-    const loadingDiv = document.getElementById('gen-loading');
-    const resultContainer = document.getElementById('gen-results');
-    const runBtn = document.getElementById('gen-run-btn');
-    const progressText = document.getElementById('gen-progress-text');
-    const progressBar = document.getElementById('gen-progress-bar');
+    const targetSymbol = Number(document.getElementById('lin-target-symbol').value);
+    const search = LineageSearch.createSearch({
+        matrix: snapshotMatrix(),
+        children: objective.children,
+        mode: objective.mode,
+        threshold: objective.threshold || 0,
+        candidates: candidates,
+        limit: 10
+    });
 
-    resultContainer.className = '';
+    const loadingDiv = document.getElementById('lin-loading');
+    const resultContainer = document.getElementById('lin-results');
+    const runBtn = document.getElementById('lin-run-btn');
+    const progressText = document.getElementById('lin-progress-text');
+    const progressBar = document.getElementById('lin-progress-bar');
+
     resultContainer.innerHTML = '';
-    loadingDiv.style.display = 'block';
     if (runBtn) runBtn.disabled = true;
 
     const spaceText = formatJapaneseCount(space);
@@ -371,13 +331,16 @@ function runGeneralSearch() {
         }
     };
     setProgress(0, 0);
+    // すぐ終わる探索で表示がちらつかないよう、少し待ってから進捗を出す
+    const showTimer = setTimeout(() => { loadingDiv.style.display = 'block'; }, 150);
 
-    const runner = LineageSearch.runChunked(searches, { onProgress: setProgress });
-    activeGenSearch = runner;
+    const runner = LineageSearch.runChunked([search], { onProgress: setProgress });
+    activeLineageSearch = runner;
 
     const finishUI = () => {
-        if (activeGenSearch !== runner) return;
-        activeGenSearch = null;
+        clearTimeout(showTimer);
+        if (activeLineageSearch !== runner) return;
+        activeLineageSearch = null;
         loadingDiv.style.display = 'none';
         if (runBtn) runBtn.disabled = false;
     };
@@ -386,23 +349,31 @@ function runGeneralSearch() {
         finishUI();
         if (runner.discard) return;
 
-        if (top.items.length === 0) {
+        const items = search.top.items;
+        if (items.length === 0) {
             const msg = result.cancelled ? '探索を中止しました。' : '条件を満たす組合せが見つかりませんでした。';
             resultContainer.innerHTML = `<div style="text-align:center; padding:20px; color:#888;">${msg}</div>`;
             return;
         }
 
         const childCount = objective.children.length;
-        const topCombos = top.items.map(e => ({
-            f: e.f, m: e.m,
-            gps: [e.ff, e.fm, e.mf, e.mm],
-            val: e.p,
-            avg: e.s / childCount
-        }));
+        const results = items.map(e => {
+            const combo = { f: e.f, ff: e.ff, fm: e.fm, m: e.m, mf: e.mf, mm: e.mm };
+            let recItems = { s3: 0, s2: 0, noble: 0 };
+            let bonus = 0;
+            if (objective.mode === 'min') {
+                // 秘伝・ノーブルは全員に同じだけ加算されるので、最低値が届けば全員が届く
+                const r = calculateItemsForScore(e.p, targetSymbol);
+                recItems = { s3: r.s3, s2: r.s2, noble: r.noble };
+                bonus = r.totalScore - e.p;
+            }
+            return { combo, val: e.p, avg: e.s / childCount, items: recItems, bonus };
+        });
 
-        renderGeneralTabbedResults('gen-results', topCombos, objective.threshold, {
+        renderLineageResults('lin-results', results, {
             mode: objective.mode,
             children: objective.children,
+            threshold: objective.threshold,
             cancelled: result.cancelled,
             elapsed: result.elapsed,
             space: space
@@ -428,80 +399,17 @@ function resetInputs(feature) {
         onNobleInput(0); // ★モードでも表示を正しく戻す
         document.getElementById('gift-results').innerHTML = '';
     }
-    if (feature === 'opt') {
-        selectedMonsters.opt_child = null;
-        document.getElementById('target-symbol').value = "999";
-        document.getElementById('opt-results').innerHTML = '';
-    }
-    if (feature === 'rev') {
-        selectedMonsters.rev_child = null;
-        selectedMonsters.rev_f = null; selectedMonsters.rev_ff = null; selectedMonsters.rev_fm = null;
-        selectedMonsters.rev_m = null; selectedMonsters.rev_mf = null; selectedMonsters.rev_mm = null;
-        document.getElementById('target-symbol-rev').value = "999";
-        document.getElementById('rev-opt-results').innerHTML = '';
-    }
-    if (feature === 'detail') {
-        selectedMonsters.det_child = null;
-        selectedMonsters.det_f = null; selectedMonsters.det_ff = null; selectedMonsters.det_fm = null;
-        selectedMonsters.det_m = null; selectedMonsters.det_mf = null; selectedMonsters.det_mm = null;
-        document.getElementById('target-symbol-det').value = "999";
-        document.getElementById('det-opt-results').innerHTML = '';
-    }
-    if (feature === 'gen') {
-        cancelGeneralSearch(true);
-        const mode = document.getElementById('gen_mode').value;
-        if (mode === 'matching') {
-            selectedMonsters.gen_match_p = null;
-            selectedMonsters.gen_match_gp1 = null;
-            selectedMonsters.gen_match_gp2 = null;
-        } else {
-            selectedMonsters.gen_ff = null;
-            selectedMonsters.gen_fm = null;
-            selectedMonsters.gen_mf = null;
-            selectedMonsters.gen_mm = null;
-        }
-        document.getElementById('gen-results').innerHTML = '';
+    if (feature === 'lineage') {
+        cancelLineageSearch(true);
+        lineageChildren.clear();
+        ['lin_f', 'lin_ff', 'lin_fm', 'lin_m', 'lin_mf', 'lin_mm'].forEach(k => { selectedMonsters[k] = null; });
+        document.getElementById('lin-target-val').value = LINEAGE_TARGET_NONE;
+        document.getElementById('lin-target-symbol').value = "999";
+        document.getElementById('lin-results').innerHTML = '';
+        updateLineageChildUI();
     }
     saveToLocalStorage();
     updateAllPlaceholders();
-}
-
-// --- Feature 4 Mode Toggle ---
-function toggleGenMode(mode) {
-    if (!mode) return; // safety
-
-    // Update hidden input
-    document.getElementById('gen_mode').value = mode;
-
-    // Update Tab Styles
-    document.getElementById('tab-gen-gp').classList.toggle('active', mode === 'grandparents');
-    document.getElementById('tab-gen-match').classList.toggle('active', mode === 'matching');
-
-    const gpDiv = document.getElementById('gen-input-grandparents');
-    const matchDiv = document.getElementById('gen-input-matching');
-    const gpLabel = document.getElementById('gen-label-gp');
-    const matchLabel = document.getElementById('gen-label-match');
-
-    // Description is now inside the div, so it toggles automatically with the div.
-    // We just need to ensure the Labels for "Parents" vs "Grandparents" toggle if they are separate.
-
-    if (mode === 'matching') {
-        gpDiv.style.display = 'none';
-        matchDiv.style.display = 'block';
-        gpLabel.style.display = 'none';
-        matchLabel.style.display = 'inline';
-        if (document.getElementById('gen-note-gp')) document.getElementById('gen-note-gp').style.display = 'none';
-    } else {
-        gpDiv.style.display = 'block';
-        matchDiv.style.display = 'none';
-        gpLabel.style.display = 'inline';
-        matchLabel.style.display = 'none';
-        if (document.getElementById('gen-note-gp')) document.getElementById('gen-note-gp').style.display = 'block';
-    }
-    // Clear results when switching
-    cancelGeneralSearch(true);
-    document.getElementById('gen-results').innerHTML = '';
-    updateGenSearchEstimate();
 }
 
 function switchTab(tabId, navEl) {
@@ -535,88 +443,7 @@ function selectMonster(idx) {
     closeModal();
 }
 
-function openExclusionModal() {
-    document.getElementById('exclusion-modal').classList.add('open');
-}
-
-function closeExclusionModal() {
-    document.getElementById('exclusion-modal').classList.remove('open');
-    updateExclusionCounts();
-}
-
-function selectNonNoble() {
-    // 血統データタブのノーブル列を参照して除外リストを更新
-    excludedMonsters.clear();
-    MONSTER_NAMES.forEach((name, idx) => {
-        const data = currentBloodlineData[name];
-        const isNoble = data ? data['ノーブル'] === true : NOBLE_MONSTER_NAMES.includes(name);
-        if (!isNoble) {
-            excludedMonsters.add(idx);
-        }
-    });
-    renderExclusionModal();
-    updateExclusionCounts();
-    saveToLocalStorage();
-}
-
-function clearExclusions() {
-    excludedMonsters.clear();
-    renderExclusionModal();
-    updateExclusionCounts();
-    saveToLocalStorage();
-}
-
-function toggleExclusion(idx) {
-    if (excludedMonsters.has(idx)) {
-        excludedMonsters.delete(idx);
-    } else {
-        excludedMonsters.add(idx);
-    }
-    renderExclusionModal();
-    saveToLocalStorage();
-}
-
-function renderExclusionModal() {
-    const grid = document.getElementById('exclusion-grid');
-    grid.innerHTML = MONSTER_NAMES.map((name, idx) => {
-        const isExcluded = excludedMonsters.has(idx);
-        const style = isExcluded ? 'background: #500; border: 1px solid red;' : '';
-        return `
-        <div class="modal-item" style="${style}" onclick="toggleExclusion(${idx})">
-            <div>
-                <img src="images/${name}.png" alt="${name}" style="width:32px; height:32px; display:block; margin:0 auto; opacity:${isExcluded ? 0.5 : 1}"><br>
-                ${name}
-            </div>
-        </div>
-    `}).join('');
-}
-
-function updateExclusionCounts() {
-    const count = excludedMonsters.size;
-    const optEl = document.getElementById('exclusion-count-opt');
-    const revEl = document.getElementById('exclusion-count-rev');
-    const genEl = document.getElementById('exclusion-count-gen');
-    if (optEl) optEl.innerText = `${count}体 除外中`;
-    if (revEl) revEl.innerText = `${count}体 除外中`;
-    if (genEl) genEl.innerText = `${count}体 除外中`;
-
-    // アイコン表示の更新
-    const renderIcons = (containerId) => {
-        const el = document.getElementById(containerId);
-        if (!el) return;
-        el.innerHTML = Array.from(excludedMonsters).map(id =>
-            `<img src="images/${MONSTER_NAMES[id]}.png" class="excluded-icon" title="${MONSTER_NAMES[id]}">`
-        ).join('');
-    };
-
-    renderIcons('exclusion-icons-opt');
-    renderIcons('exclusion-icons-rev');
-    renderIcons('exclusion-icons-gen');
-
-    updateGenSearchEstimate();
-}
-
-// 詳細探索用除外カウンター更新
+// 父親側・母親側の除外カウンター更新
 function updateDetailExclusionCounts() {
     const fCount = excludedFatherMonsters.size;
     const mCount = excludedMotherMonsters.size;
@@ -634,6 +461,8 @@ function updateDetailExclusionCounts() {
     };
     renderIcons('exclusion-icons-det-f', excludedFatherMonsters);
     renderIcons('exclusion-icons-det-m', excludedMotherMonsters);
+
+    updateLineageEstimate();
 }
 
 function updateAllPlaceholders() {
@@ -650,7 +479,7 @@ function updateAllPlaceholders() {
             el.classList.add('placeholder');
         }
     }
-    updateGenSearchEstimate();
+    updateLineageEstimate();
 }
 
 function renderMonstersToModal() {
@@ -770,64 +599,56 @@ function renderResults(containerId, list, context) {
     `;
 }
 
-// --- Target Bloodline Logic ---
+// --- 育成モンスター(子)の選択 ---
+let childPickMode = 'single'; // 'single': タップした1体を選択 / 'multi': タップで選択・解除
 
-function toggleTargetMode() {
-    const radios = document.getElementsByName('target_mode');
-    for (let r of radios) {
-        if (r.checked) {
-            searchTargetMode = r.value;
-            break;
-        }
+function openChildModal() {
+    setChildPickMode(lineageChildren.size >= 2 ? 'multi' : 'single');
+    document.getElementById('child-modal').classList.add('open');
+}
+
+function closeChildModal() {
+    document.getElementById('child-modal').classList.remove('open');
+    saveToLocalStorage();
+    updateLineageChildUI();
+}
+
+function setChildPickMode(mode) {
+    childPickMode = mode;
+    document.getElementById('child-pick-single').classList.toggle('active', mode === 'single');
+    document.getElementById('child-pick-multi').classList.toggle('active', mode === 'multi');
+    document.getElementById('child-multi-tools').style.display = mode === 'multi' ? 'block' : 'none';
+    document.getElementById('child-pick-hint').innerText = mode === 'multi'
+        ? 'タップして選択/解除'
+        : 'タップした1体を選択します';
+    renderChildModal();
+}
+
+function pickChild(idx) {
+    if (childPickMode === 'single') {
+        lineageChildren = new Set([idx]);
+        closeChildModal();
+        return;
     }
-    const selectorArea = document.getElementById('target-selector-area');
-    const targetValArea = document.getElementById('target-val-area'); // New slider area
-
-    if (searchTargetMode === 'designated') {
-        selectorArea.style.display = 'block';
-        if (targetValArea) targetValArea.style.display = 'none'; // Hide slider
-        updateTargetCount();
+    if (lineageChildren.has(idx)) {
+        lineageChildren.delete(idx);
     } else {
-        selectorArea.style.display = 'none';
-        if (targetValArea) targetValArea.style.display = 'block'; // Show slider
+        lineageChildren.add(idx);
     }
+    renderChildModal();
 }
 
-function openBloodlineModal() {
-    renderBloodlineModal();
-    document.getElementById('bloodline-modal').classList.add('open');
+function selectAllChildren() {
+    for (let i = 0; i < MONSTER_NAMES.length; i++) lineageChildren.add(i);
+    renderChildModal();
 }
 
-function closeBloodlineModal() {
-    document.getElementById('bloodline-modal').classList.remove('open');
-    updateTargetCount();
+function clearAllChildren() {
+    lineageChildren.clear();
+    renderChildModal();
 }
 
-function toggleTarget(idx) {
-    if (targetBloodlines.has(idx)) {
-        targetBloodlines.delete(idx);
-    } else {
-        targetBloodlines.add(idx);
-    }
-    renderBloodlineModal(); // re-render to update styles
-    updateTargetCount();
-}
-
-function selectAllTargets() {
-    for (let i = 0; i < MONSTER_NAMES.length; i++) {
-        targetBloodlines.add(i);
-    }
-    renderBloodlineModal();
-    updateTargetCount();
-}
-
-function clearAllTargets() {
-    targetBloodlines.clear();
-    renderBloodlineModal();
-    updateTargetCount();
-}
-
-// Group definitions
+// モン類ごとの一括選択
 const GROUP_INDICES = {
     'inorganic': [20, 31, 11, 4, 3],
     'creation': [12, 9, 27, 29],
@@ -840,66 +661,30 @@ const GROUP_INDICES = {
 function selectGroup(groupKey) {
     const indices = GROUP_INDICES[groupKey];
     if (!indices) return;
-
-    // logic: Add all.
-    for (let idx of indices) {
-        targetBloodlines.add(idx);
-    }
-    renderBloodlineModal();
-    updateTargetCount();
+    for (let idx of indices) lineageChildren.add(idx);
+    renderChildModal();
 }
 
-function renderBloodlineModal() {
-    const grid = document.getElementById('target-grid');
-    grid.innerHTML = '';
-
-    for (let i = 0; i < MONSTER_NAMES.length; i++) {
-        const div = document.createElement('div');
-        div.className = 'modal-item';
-        // highlight if selected
-        if (targetBloodlines.has(i)) {
-            div.style.border = "2px solid var(--accent-color)";
-            div.style.background = "#333";
-        }
-
-        div.onclick = () => toggleTarget(i);
-        div.innerHTML = `
-            <img src="images/${MONSTER_NAMES[i]}.png" style="width:30px;height:30px;display:block;margin-bottom:2px;">
-            <div>${MONSTER_NAMES[i]}</div>
-        `;
-        grid.appendChild(div);
-    }
-
-    document.getElementById('target-count').innerText = `${targetBloodlines.size}体 選択中`;
-}
-
-function updateTargetCount() {
-    // Updates the count on the main screen button
-    const btnCount = document.getElementById('target-btn-count');
-    if (btnCount) btnCount.innerText = `(${targetBloodlines.size})`;
-
-    // Check Icons Preview
-    const previewContainer = document.getElementById('target-icons-preview');
-    if (previewContainer) {
-        previewContainer.innerHTML = '';
-        targetBloodlines.forEach(idx => {
-            const img = document.createElement('img');
-            img.src = `images/${MONSTER_NAMES[idx]}.png`;
-            img.style.width = '30px';
-            img.style.height = '30px';
-            img.style.borderRadius = '4px';
-            img.style.border = '1px solid #555';
-            img.title = MONSTER_NAMES[idx];
-            previewContainer.appendChild(img);
-        });
-    }
+function renderChildModal() {
+    const grid = document.getElementById('child-grid');
+    if (!grid) return;
+    grid.innerHTML = MONSTER_NAMES.map((name, i) => {
+        const selected = lineageChildren.has(i);
+        const style = selected ? 'border:2px solid var(--accent-color); background:#333;' : '';
+        return `
+        <div class="modal-item" style="${style}" onclick="pickChild(${i})">
+            <img src="images/${name}.png" style="width:30px;height:30px;display:block;margin-bottom:2px;">
+            <div>${name}</div>
+        </div>`;
+    }).join('');
+    document.getElementById('child-count').innerText = `${lineageChildren.size}体 選択中`;
 }
 
 
 function saveToLocalStorage() {
     try {
         localStorage.setItem('mf_sim_data', JSON.stringify(selectedMonsters));
-        localStorage.setItem('mf_sim_excluded', JSON.stringify(Array.from(excludedMonsters)));
+        localStorage.setItem('mf_sim_lineage_children', JSON.stringify(Array.from(lineageChildren)));
         localStorage.setItem('mf_sim_excluded_father', JSON.stringify(Array.from(excludedFatherMonsters)));
         localStorage.setItem('mf_sim_excluded_mother', JSON.stringify(Array.from(excludedMotherMonsters)));
     } catch (e) {
@@ -923,20 +708,48 @@ function readStoredJSON(key) {
 }
 
 function loadFromLocalStorage() {
+    const toIdSet = (arr) => new Set(Array.isArray(arr) ? arr.filter(isValidMonsterId) : []);
+    let migrated = false;
+
     const parsed = readStoredJSON('mf_sim_data');
     if (parsed && typeof parsed === 'object') {
-        // 既知のスロットのみ、有効なIDだけを復元 (新しいスロットがない場合にも対応)
+        // 既知のスロットのみ、有効なIDだけを復元
         for (const key in selectedMonsters) {
             if (key in parsed) selectedMonsters[key] = isValidMonsterId(parsed[key]) ? parsed[key] : null;
         }
+        // 旧バージョンの詳細探索 (なければ補完探索) の入力を系統探索へ引き継ぐ
+        if (!('lin_f' in parsed)) {
+            const prefix = (isValidMonsterId(parsed.det_child) || !isValidMonsterId(parsed.rev_child)) ? 'det' : 'rev';
+            ['f', 'ff', 'fm', 'm', 'mf', 'mm'].forEach(k => {
+                const v = parsed[`${prefix}_${k}`];
+                selectedMonsters[`lin_${k}`] = isValidMonsterId(v) ? v : null;
+            });
+            const child = parsed[`${prefix}_child`];
+            if (isValidMonsterId(child)) lineageChildren = new Set([child]);
+            migrated = true;
+        }
     }
-    const toIdSet = (arr) => new Set(Array.isArray(arr) ? arr.filter(isValidMonsterId) : []);
-    const exData = readStoredJSON('mf_sim_excluded');
-    if (exData) excludedMonsters = toIdSet(exData);
+
+    const children = readStoredJSON('mf_sim_lineage_children');
+    if (children) lineageChildren = toIdSet(children);
     const exFData = readStoredJSON('mf_sim_excluded_father');
     if (exFData) excludedFatherMonsters = toIdSet(exFData);
     const exMData = readStoredJSON('mf_sim_excluded_mother');
     if (exMData) excludedMotherMonsters = toIdSet(exMData);
+
+    // 旧バージョンの共通除外 (補完探索・汎用探索) は、父母別の除外が未設定なら両側に引き継ぐ
+    const legacyExcluded = readStoredJSON('mf_sim_excluded');
+    if (legacyExcluded !== null) {
+        const legacy = toIdSet(legacyExcluded);
+        if (legacy.size > 0 && excludedFatherMonsters.size === 0 && excludedMotherMonsters.size === 0) {
+            excludedFatherMonsters = new Set(legacy);
+            excludedMotherMonsters = new Set(legacy);
+        }
+        try { localStorage.removeItem('mf_sim_excluded'); } catch (e) { console.error(e); }
+        migrated = true;
+    }
+
+    if (migrated) saveToLocalStorage();
 }
 
 function applyToTyrant(combo, items) {
@@ -1036,174 +849,117 @@ window.showResultTab = function (containerId, tabName) {
     if (activeTab) activeTab.classList.add('active');
 }
 
-function generate2x3HTML(containerId, combo, finalScore, items) {
-    let itemsHTML = '';
-    // Normalize items object structure (remove totalScore or keep it, doesn't matter)
-    // The items object usually has { s3, s2, noble }
-    if (items && (items.s3 > 0 || items.s2 > 0 || items.noble > 0)) {
-        itemsHTML = `
+// --- 系統探索の結果表示 ---
+// results: [{ combo: {f, ff, fm, m, mf, mm}, val, avg, items: {s3, s2, noble}, bonus }]
+// meta:    { mode: 'min'|'count', children: [...], threshold, cancelled, elapsed, space }
+function renderLineageResults(containerId, results, meta) {
+    const container = document.getElementById(containerId);
+    const K = meta.children.length;
+    const isCount = meta.mode === 'count';
+    const childSet = new Set(meta.children);
+    const imgOf = (id) => `images/${MONSTER_NAMES[id]}.png`;
+
+    // 対象の子
+    const targetsLine = () => {
+        if (K === 1) {
+            const c = meta.children[0];
+            return `<div class="result-target-line"><span>育成モンスター:</span><img src="${imgOf(c)}" onerror="this.src=''"><span>${MONSTER_NAMES[c]}</span></div>`;
+        }
+        if (K === MONSTER_NAMES.length) {
+            return `<div class="result-target-line">対象: 全血統 (${K}体)</div>`;
+        }
+        const icons = meta.children.map(c => `<img src="${imgOf(c)}" title="${MONSTER_NAMES[c]}" onerror="this.src=''">`).join('');
+        return `<div class="result-target-line"><span>対象 ${K}体:</span>${icons}</div>`;
+    };
+
+    // 評価値の見出し (推奨秘伝がある場合は加算後の値)
+    const headline = (r) => {
+        if (isCount) {
+            return `条件達成 <span class="result-big">${r.val}</span> / ${K}体 <span class="result-sub">(目標 ${meta.threshold}〜 / 平均 ${r.avg.toFixed(1)})</span>`;
+        }
+        const v = r.val + r.bonus;
+        if (K === 1) {
+            return `${getSymbol(v)} <span class="result-big">${v.toFixed(1)}</span>`;
+        }
+        return `最低保証 ${getSymbol(v)} <span class="result-big">${v.toFixed(1)}</span> <span class="result-sub">(対象平均 ${(r.avg + r.bonus).toFixed(1)})</span>`;
+    };
+
+    const itemsBlock = (r) => {
+        if (!(r.bonus > 0)) return '';
+        return `
         <div style="margin-top:10px; padding-top:10px; border-top:1px dashed #444; font-size:0.9rem; text-align:center;">
-            <div>推奨共通秘伝数・加算値</div>
+            <div>推奨共通秘伝数・加算値${K > 1 ? '（選んだ子全員に加算）' : ''}</div>
             <div style="color:var(--accent-color); font-weight:bold; margin-top:5px;">
-                共通秘伝Ⅲ：${items.s3}個, 共通秘伝Ⅱ：${items.s2}個, ノーブル秘伝：${items.noble}
+                共通秘伝Ⅲ：${r.items.s3}個, 共通秘伝Ⅱ：${r.items.s2}個, ノーブル秘伝：${r.items.noble}
             </div>
         </div>`;
-    }
+    };
 
-    const captureId = `capture-${containerId}`; // Unique capture ID based on container
-    // Note: If we use this for best result, it works.
+    const miniCard = (id, label) =>
+        `<div class="mini-card"><img src="${imgOf(id)}" onerror="this.src=''"><div>${label}<br>${MONSTER_NAMES[id]}</div></div>`;
 
-    return `
-        <div id="${captureId}" class="result-card-2x3">
+    const card = (r, cardId, showTargets) => `
+        <div id="${cardId}" class="result-card-2x3">
             <div class="result-header">
-                ${combo.child != null ? `<div style="margin-bottom:5px; font-size:0.9rem; color:#ccc; display:flex; align-items:center; justify-content:center; gap:6px;">
-                    <span>育成モンスター:</span>
-                    <img src="images/${MONSTER_NAMES[combo.child]}.png" style="width:24px; height:24px; border-radius:4px; vertical-align:middle;">
-                    <span>${MONSTER_NAMES[combo.child]}</span>
-                </div>` : ''}
-                ${getSymbol(finalScore)} <span style="font-size:1.2rem; margin-left:10px; font-weight:bold;">${finalScore.toFixed(1)}</span>
+                ${showTargets ? targetsLine() : ''}
+                ${headline(r)}
             </div>
-            
             <div class="result-parents-grid">
                 <div class="parent-label">父親側</div>
-                <div class="mini-card"><img src="images/${MONSTER_NAMES[combo.f]}.png" onerror="this.src=''"><div>父<br>${MONSTER_NAMES[combo.f]}</div></div>
-                <div class="mini-card"><img src="images/${MONSTER_NAMES[combo.ff]}.png" onerror="this.src=''"><div>祖父<br>${MONSTER_NAMES[combo.ff]}</div></div>
-                <div class="mini-card"><img src="images/${MONSTER_NAMES[combo.fm]}.png" onerror="this.src=''"><div>祖母<br>${MONSTER_NAMES[combo.fm]}</div></div>
+                ${miniCard(r.combo.f, '父')}${miniCard(r.combo.ff, '祖父')}${miniCard(r.combo.fm, '祖母')}
             </div>
-            
             <div class="result-parents-grid">
                 <div class="parent-label">母親側</div>
-                <div class="mini-card"><img src="images/${MONSTER_NAMES[combo.m]}.png" onerror="this.src=''"><div>母<br>${MONSTER_NAMES[combo.m]}</div></div>
-                <div class="mini-card"><img src="images/${MONSTER_NAMES[combo.mf]}.png" onerror="this.src=''"><div>祖父<br>${MONSTER_NAMES[combo.mf]}</div></div>
-                <div class="mini-card"><img src="images/${MONSTER_NAMES[combo.mm]}.png" onerror="this.src=''"><div>祖母<br>${MONSTER_NAMES[combo.mm]}</div></div>
+                ${miniCard(r.combo.m, '母')}${miniCard(r.combo.mf, '祖父')}${miniCard(r.combo.mm, '祖母')}
             </div>
-            
-            ${itemsHTML}
-        </div>
-        <div style="text-align:right; margin-top:10px; display:flex; justify-content:flex-end; gap:10px;">
-            <button class="mini-action-btn" 
-                onclick='applyToTyrant(${JSON.stringify(combo)}, ${JSON.stringify(items || {})})'>
+            ${itemsBlock(r)}
+        </div>`;
+
+    const actions = (r, captureId, fileName) => `
+        <div class="result-actions">
+            <button class="mini-action-btn"
+                onclick='applyToTyrant(${JSON.stringify(r.combo)}, ${JSON.stringify(r.items)})'>
                 タイラントツールへ適用
             </button>
-            <button class="save-img-btn" style="margin-top:0;" onclick="saveAsImage('${captureId}', '${containerId}_result')">📷 画像を保存</button>
-        </div>
-    `;
-}
-
-function renderTabbedResults(containerId, topCombos, targetScore) {
-    const container = document.getElementById(containerId);
-
-    // Process Top 10
-    const processed = topCombos.map(c => {
-        const itemRes = calculateItemsForScore(c.rawScore, targetScore);
-        // Clean items object for stringify
-        const itemsClean = { s3: itemRes.s3, s2: itemRes.s2, noble: itemRes.noble };
-        return { ...c, items: itemsClean, finalScore: itemRes.totalScore };
-    });
-
-    const best = processed[0];
-
-    // Generate Best HTML
-    const bestHTML = generate2x3HTML(containerId + '-best-card', best, best.finalScore, best.items);
-
-    // Generate Top 10 List HTML
-    const listHTML = processed.map((p, idx) => {
-        // Reuse generate2x3HTML logic for consistency (Icon Style)
-        // Add #Rank label wrapper
-        const cardHTML = generate2x3HTML(`${containerId}-top10-${idx}`, p, p.finalScore, p.items);
-
-        return `<div style="position:relative;">
-            <div style="position:absolute; top:5px; left:5px; font-weight:bold; color:#888; z-index:10;">#${idx + 1}</div>
-            ${cardHTML}
+            <button class="save-img-btn" style="margin-top:0;" onclick="saveAsImage('${captureId}', '${fileName}')">📷 画像を保存</button>
         </div>`;
+
+    // 最適な組合せでの全モンスター相性一覧
+    const best = results[0];
+    const c = best.combo;
+    const scoreList = MONSTER_NAMES.map((name, id) => ({
+        id, name,
+        base: calculateScore(id, c.f, c.ff, c.fm, c.m, c.mf, c.mm, 0, 0, 0)
+    })).sort((a, b) => b.base - a.base);
+    const gridHTML = scoreList.map(item => {
+        const shown = item.base + best.bonus;
+        const highlight = childSet.has(item.id) && (!isCount || item.base >= meta.threshold);
+        return `
+            <div class="result-card ${highlight ? 'designated-highlight' : ''}">
+                <img src="${imgOf(item.id)}" onerror="this.src=''">
+                <div>${item.name}</div>
+                <div class="result-score">${shown.toFixed(1)}</div>
+                <div class="result-symbol">${getSymbol(shown)}</div>
+            </div>`;
     }).join('');
 
-    container.innerHTML = `
-        <div id="${containerId}-tabs" class="sub-tabs">
-            <div class="sub-tab active" onclick="showResultTab('${containerId}', 'best')">最適となる組合せ</div>
-            <div class="sub-tab" onclick="showResultTab('${containerId}', 'top10')">上位10件の組合せ</div>
+    const bestCapture = `${containerId}-capture`;
+    const bestTab = `
+        <div id="${bestCapture}" style="padding:10px; background:#121212;">
+            ${card(best, `${containerId}-best-card`, true)}
+            <div style="margin-top:20px; font-size:0.9rem; color:#aaa; text-align:center;">
+                全モンスター相性一覧${best.bonus > 0 ? '（推奨秘伝込み）' : ''}
+            </div>
+            <div class="result-grid">${gridHTML}</div>
         </div>
-        <div id="${containerId}-best">${bestHTML}</div>
-        <div id="${containerId}-top10" style="display:none;">${listHTML}</div>
-    `;
-}
+        ${actions(best, bestCapture, 'lineage_best')}`;
 
-// --- General Search Rendering ---
-// meta: { mode: 'count'|'min', children: [...], cancelled, elapsed, space }
-function renderGeneralTabbedResults(containerId, topCombos, targetVal, meta) {
-    const container = document.getElementById(containerId);
-    meta = meta || {};
-    // 探索実行時の条件で表示する (探索中に設定を変えても表示がずれないように)
-    const isCount = meta.mode ? meta.mode === 'count' : searchTargetMode === 'all';
-    const targetSet = meta.children ? new Set(meta.children) : targetBloodlines;
-
-    // Apply button for General Search (No items)
-    const getApplyBtn = (p) => {
-        const dummyItems = { s3: 0, s2: 0, noble: 0 };
-        return `<button class="mini-action-btn" onclick='applyToTyrant(${JSON.stringify(p)}, ${JSON.stringify(dummyItems)})'>
-                 タイラントツールへ適用
-                </button>`;
-    };
-
-    // Helper to generate a card HTML (Icon Style)
-    // result structure: { f, m, gps: [ff, fm, mf, mm], val, avg }
-    const generateCard = (p, isBest, suppressButton = false) => {
-        const fId = p.f;
-        const mId = p.m;
-        const gps = p.gps || [];
-        const ffId = gps[0], fmId = gps[1];
-        const mfId = gps[2], mmId = gps[3];
-
-        const score = p.val !== undefined ? p.val : (p.score !== undefined ? p.score : 0);
-        let targetText = "";
-        if (isCount) {
-            targetText = isBest ? `条件達成 ${score}体 (目標 ${targetVal}〜)` : `条件達成 ${score}体`;
-        } else {
-            targetText = isBest ? `推奨系統 (最低保証 ${score.toFixed(1)})` : `最低保証 ${score.toFixed(1)}`;
-        }
-        if (typeof p.avg === 'number') {
-            targetText += ` <span style="font-size:0.8rem; color:#aaa;">/ ${isCount ? '平均' : '対象平均'} ${p.avg.toFixed(1)}</span>`;
-        }
-
-        let btnHTML = '';
-        if (!suppressButton) {
-            btnHTML = `
-             <div style="text-align:center;">
-                  ${getApplyBtn(p)}
-             </div>`;
-        }
-
-        return `
-        <div class="result-card-2x3" style="margin-bottom:10px; border:1px solid #444; padding:10px;">
-             <div class="result-header" style="border-bottom:none; padding-bottom:5px; margin-bottom:5px;">
-                ${targetText}
-             </div>
-             
-             <div class="result-parents-grid">
-                <div class="parent-label">父親側</div>
-                <div class="mini-card"><img src="images/${MONSTER_NAMES[fId]}.png" onerror="this.src=''"><div>父<br>${MONSTER_NAMES[fId]}</div></div>
-                <div class="mini-card"><img src="images/${MONSTER_NAMES[ffId]}.png" onerror="this.src=''"><div>祖父<br>${MONSTER_NAMES[ffId]}</div></div>
-                <div class="mini-card"><img src="images/${MONSTER_NAMES[fmId]}.png" onerror="this.src=''"><div>祖母<br>${MONSTER_NAMES[fmId]}</div></div>
-            </div>
-            
-            <div class="result-parents-grid">
-                <div class="parent-label">母親側</div>
-                <div class="mini-card"><img src="images/${MONSTER_NAMES[mId]}.png" onerror="this.src=''"><div>母<br>${MONSTER_NAMES[mId]}</div></div>
-                <div class="mini-card"><img src="images/${MONSTER_NAMES[mfId]}.png" onerror="this.src=''"><div>祖父<br>${MONSTER_NAMES[mfId]}</div></div>
-                <div class="mini-card"><img src="images/${MONSTER_NAMES[mmId]}.png" onerror="this.src=''"><div>祖母<br>${MONSTER_NAMES[mmId]}</div></div>
-            </div>
-             
-             ${btnHTML}
-        </div>`;
-    };
-
-    const best = topCombos[0];
-    const bestHTML = generateCard(best, true, true); // true = suppress internal button
-
-    const listHTML = topCombos.map((p, i) => {
+    const top10Tab = results.map((r, i) => {
+        const cardId = `${containerId}-top10-${i}`;
         return `<div style="position:relative;">
             <div style="position:absolute; top:5px; left:5px; font-weight:bold; color:#888; z-index:10;">#${i + 1}</div>
-            ${generateCard(p, false, false)}
+            ${card(r, cardId, K === 1)}
+            ${actions(r, cardId, `lineage_top${i + 1}`)}
         </div>`;
     }).join('');
 
@@ -1215,65 +971,15 @@ function renderGeneralTabbedResults(containerId, topCombos, targetVal, meta) {
         statusHTML = `<div class="search-status">探索空間 ${formatJapaneseCount(meta.space)}通りを厳密に探索しました（${(meta.elapsed / 1000).toFixed(2)}秒）</div>`;
     }
 
-    // Reuse capture container style for the Best tab so it can be saved as image
-    const bestTabContent = `
-        <div id="${containerId}-capture" style="padding:10px; background:#121212;">
-            ${bestHTML}
-            <div style="margin-top:20px; font-size:0.9rem; color:#aaa; text-align:center;">
-                全モンスター相性一覧
-            </div>
-             <div class="result-grid" id="${containerId}-best-grid">
-                <!-- Injected Logic for Grid -->
-             </div>
-        </div>
-        <div style="text-align:right; margin-top:10px; display:flex; justify-content:flex-end; gap:10px;">
-             ${getApplyBtn(best)}
-             <button class="save-img-btn" style="margin-top:0;" onclick="saveAsImage('${containerId}-capture', 'general_search_best')">📷 画像を保存</button>
-        </div>
-    `;
-
-    // Fix for Tab Layout Bug: Clear any existing grid classes on container
-    container.className = '';
-
     container.innerHTML = `
         ${statusHTML}
         <div id="${containerId}-tabs" class="sub-tabs">
             <div class="sub-tab active" onclick="showResultTab('${containerId}', 'best')">最適となる組合せ</div>
             <div class="sub-tab" onclick="showResultTab('${containerId}', 'top10')">上位10件の組合せ</div>
         </div>
-        <div id="${containerId}-best">${bestTabContent}</div>
-        <div id="${containerId}-top10" style="display:none;">${listHTML}</div>
+        <div id="${containerId}-best">${bestTab}</div>
+        <div id="${containerId}-top10" style="display:none;">${top10Tab}</div>
     `;
-
-    // 最適組合せでの全モンスター相性一覧
-    const gridContainer = document.getElementById(`${containerId}-best-grid`);
-    if (gridContainer) {
-        const f = best.f; const m = best.m;
-        const gps = best.gps || [];
-
-        const list = [];
-        for (let c = 0; c < MONSTER_NAMES.length; c++) {
-            // calculateScore(child, f, ff, fm, m, mf, mm, ...)
-            let s = calculateScore(c, f, gps[0], gps[1], m, gps[2], gps[3], 0, 0, 0);
-            list.push({ name: MONSTER_NAMES[c], score: s, id: c });
-        }
-        list.sort((a, b) => b.score - a.score);
-
-        gridContainer.innerHTML = list.map(item => {
-            let highlightClass = '';
-            if (!isCount && targetSet.has(item.id)) highlightClass = 'designated-highlight';
-            else if (isCount && item.score >= targetVal) highlightClass = 'designated-highlight';
-
-            return `
-                <div class="result-card ${highlightClass}">
-                    <img src="images/${item.name}.png" onerror="this.src=''">
-                    <div>${item.name}</div>
-                    <div class="result-score">${item.score.toFixed(1)}</div>
-                    <div class="result-symbol">${getSymbol(item.score)}</div>
-                </div>
-             `;
-        }).join('');
-    }
 }
 
 // --- Data / Patching System ---
@@ -1807,10 +1513,10 @@ function exportNobleData() {
 }
 
 // =============================================================
-// --- 詳細探索 (Detail Search) ---
+// --- 系統探索: 父親側・母親側の除外設定 ---
 // =============================================================
 
-// 詳細探索用の除外モーダルを開く
+// 除外モーダルを開く
 function openDetailExclusionModal(side) {
     // side: 'father' or 'mother'
     detailExclusionTarget = side;
@@ -1820,6 +1526,8 @@ function openDetailExclusionModal(side) {
             ? '除外モンスター設定 (父親側)'
             : '除外モンスター設定 (母親側)';
     }
+    const copyBtn = document.getElementById('detail-exclusion-copy-btn');
+    if (copyBtn) copyBtn.innerText = side === 'father' ? '母親側にコピー' : '父親側にコピー';
     renderDetailExclusionModal();
     document.getElementById('detail-exclusion-modal').classList.add('open');
 }
@@ -1884,22 +1592,7 @@ function clearDetailExclusions() {
     saveToLocalStorage();
 }
 
-// オーラで一括追加（共通除外モーダル用）
-// 指定オーラを「持たない」モンスターを除外リストに追加
-function addExclusionByAura(auraLabel) {
-    MONSTER_NAMES.forEach((name, idx) => {
-        const data = currentBloodlineData[name];
-        // オーラを持たない場合（falseまたはデータなし）を除外対象にする
-        if (!data || data[auraLabel] !== true) {
-            excludedMonsters.add(idx);
-        }
-    });
-    renderExclusionModal();
-    updateExclusionCounts();
-    saveToLocalStorage();
-}
-
-// オーラで一括追加（詳細探索除外モーダル用）
+// オーラで一括追加
 // 指定オーラを「持たない」モンスターを除外リストに追加
 function addDetailExclusionByAura(auraLabel) {
     const targetSet = getCurrentDetailSet();
@@ -1914,36 +1607,22 @@ function addDetailExclusionByAura(auraLabel) {
     saveToLocalStorage();
 }
 
-// 詳細探索メイン関数（補完探索をベースに父親側・母親側で別除外セットを使用）
-function runDetailSearch() {
-    const childId = selectedMonsters.det_child;
-    if (childId === null) {
-        alert('育成モンスター(子)を選択してください');
-        return;
+// 開いている側の除外設定を反対側にもコピー
+function copyDetailExclusionToOtherSide() {
+    const src = new Set(getCurrentDetailSet());
+    if (detailExclusionTarget === 'father') {
+        excludedMotherMonsters = src;
+    } else {
+        excludedFatherMonsters = src;
     }
-
-    // 父親側・母親側それぞれの有効モンスターリスト
-    const validFather = getValidMonsters(excludedFatherMonsters);
-    const validMother = getValidMonsters(excludedMotherMonsters);
-    const pickF = (id) => (id !== null ? [id] : validFather);
-    const pickM = (id) => (id !== null ? [id] : validMother);
-
-    const topCombos = searchSingleChildTop(childId, {
-        f: pickF(selectedMonsters.det_f),
-        ff: pickF(selectedMonsters.det_ff),
-        fm: pickF(selectedMonsters.det_fm),
-        m: pickM(selectedMonsters.det_m),
-        mf: pickM(selectedMonsters.det_mf),
-        mm: pickM(selectedMonsters.det_mm)
-    });
-
-    if (topCombos.length === 0) {
-        alert('探索候補が見つかりませんでした');
-        return;
+    saveToLocalStorage();
+    updateDetailExclusionCounts();
+    const btn = document.getElementById('detail-exclusion-copy-btn');
+    if (btn) {
+        const label = btn.innerText;
+        btn.innerText = 'コピーしました ✓';
+        setTimeout(() => { btn.innerText = label; }, 1200);
     }
-
-    const targetSymbolScore = Number(document.getElementById('target-symbol-det').value);
-    renderTabbedResults('det-opt-results', topCombos, targetSymbolScore);
 }
 
 // =============================================================

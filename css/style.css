@@ -968,3 +968,117 @@ button.action-btn:disabled {
 .search-status.warn {
     color: #ffb74d;
 }
+
+/* 系統探索 */
+.input-note {
+    margin-top: 6px;
+    font-size: 0.75rem;
+    color: #888;
+}
+
+.slot-caption {
+    font-size: 0.7rem;
+    color: #888;
+    text-align: center;
+    margin-bottom: 2px;
+}
+
+/* 育成モンスター(子): 複数選択時はアイコンを並べる */
+.monster-btn.child-select-btn.multi {
+    height: auto;
+    min-height: 80px;
+    padding: 6px;
+}
+
+.child-icons {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 2px;
+}
+
+.monster-btn.large .child-icons img {
+    width: 22px;
+    height: 22px;
+    margin: 0;
+}
+
+.child-count {
+    margin-top: 4px;
+    font-size: 0.75rem;
+    color: #ddd;
+}
+
+/* 目標相性値 */
+.target-val-disp {
+    font-weight: bold;
+    color: var(--accent-color);
+}
+
+.target-val-disp.is-none {
+    color: #aaa;
+}
+
+.marker-label.marker-accent {
+    color: var(--accent-color);
+    font-weight: bold;
+}
+
+.marker-label.marker-accent::before {
+    color: var(--accent-color);
+}
+
+.swap-btn {
+    font-size: 0.8rem;
+    padding: 4px 10px;
+    background: #444;
+    border: none;
+    color: #eee;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.swap-btn:active {
+    opacity: 0.8;
+}
+
+/* 結果カード */
+.result-target-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    margin-bottom: 6px;
+    font-size: 0.85rem;
+    color: #ccc;
+}
+
+.result-target-line img {
+    width: 22px;
+    height: 22px;
+    border-radius: 4px;
+}
+
+.result-big {
+    margin-left: 6px;
+    font-size: 1.2rem;
+    font-weight: bold;
+}
+
+.result-sub {
+    font-size: 0.8rem;
+    color: #aaa;
+}
+
+.result-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 10px;
+}
+
+/* スライダー目盛りと説明文が重ならないように */
+.slider-wrapper + .input-note {
+    margin-top: 12px;
+}
