@@ -112,7 +112,8 @@ function runGiftSearch() {
         const context = {
             f: ids[0], ff: ids[1], fm: ids[2],
             m: ids[3], mf: ids[4], mm: ids[5],
-            s3: s3, s2: s2, noble: noble
+            s3: s3, s2: s2, noble: noble,
+            nobleStar: nobleMode === 'star' ? nobleInput : null // 星数で入力したときは星数で表示
         };
 
         renderResults('gift-results', results, context);
@@ -792,7 +793,9 @@ function renderResults(containerId, list, context) {
         headerHTML = `
         <div style="margin-bottom:15px; padding:5px;">
              <div class="result-card-2x3">
-                <div class="result-header"> 共通秘伝Ⅲ:${context.s3}　共通秘伝Ⅱ:${context.s2}<br>ノーブル:${context.noble}</div>
+                <div class="result-header"> 共通秘伝Ⅲ:${context.s3}　共通秘伝Ⅱ:${context.s2}<br>${context.nobleStar !== null && context.nobleStar !== undefined
+                    ? `ノーブル星数:★${context.nobleStar} (${context.noble})`
+                    : `ノーブル:${context.noble}`}</div>
                 <div class="result-parents-grid">
                     <div class="parent-label">父親側</div>
                     <div class="mini-card"><img src="images/${MONSTER_NAMES[context.f]}.png" onerror="this.src=''"><div>父<br>${MONSTER_NAMES[context.f]}</div></div>
