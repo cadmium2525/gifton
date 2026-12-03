@@ -346,39 +346,6 @@ button.action-btn:active {
     cursor: pointer;
 }
 
-/* Iframe Container */
-.iframe-container {
-    width: 100%;
-    height: 85vh;
-    /* Full vertical size minus some buffer */
-    margin-bottom: 20px;
-    background: #000;
-    position: relative;
-    /* For floating button */
-}
-
-.floating-scroll-btn {
-    position: absolute;
-    top: 5px;
-    right: 20px;
-    z-index: 10;
-    padding: 5px 10px;
-    background: var(--accent-color);
-    color: #000;
-    font-weight: bold;
-    border-radius: 50px;
-    border: none;
-    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.5);
-    cursor: pointer;
-    font-size: 0.75rem;
-    transition: transform 0.2s;
-    text-decoration: none;
-    /* In case it is an <a> */
-    display: flex;
-    align-items: center;
-    gap: 5px;
-}
-
 .save-img-btn {
     margin-top: 15px;
     background-color: #333;
@@ -395,20 +362,6 @@ button.action-btn:active {
 
 .save-img-btn:hover {
     background-color: #444;
-}
-
-.floating-scroll-btn:hover {
-    transform: scale(1.05);
-}
-
-.floating-scroll-btn:active {
-    transform: scale(0.95);
-}
-
-iframe {
-    width: 100%;
-    height: 100%;
-    border: none;
 }
 
 /* Parent Grid 2x3 */
@@ -675,47 +628,6 @@ body.patch-active {
 /* Ensure body covers viewport for glow */
 body {
     min-height: 100vh;
-}
-
-/* Improvements: Collapsible Iframe & Sliders */
-.iframe-details {
-    margin-bottom: 20px;
-    background: var(--card-bg);
-    border-radius: 8px;
-    overflow: hidden;
-    border: 1px solid var(--border-color);
-}
-
-.iframe-summary {
-    padding: 15px;
-    background: var(--card-bg);
-    border-bottom: 1px solid var(--border-color);
-    cursor: pointer;
-    font-weight: bold;
-    color: var(--accent-color);
-    text-align: center;
-    list-style: none;
-    user-select: none;
-}
-
-.iframe-summary::-webkit-details-marker {
-    display: none;
-}
-
-.iframe-summary:hover {
-    background: #2a2a2a;
-}
-
-/* When open, remove bottom border of wrapper if desired, currently keeps border */
-.iframe-details[open] .iframe-summary {
-    border-bottom: 1px solid var(--border-color);
-}
-
-.iframe-details[open] .iframe-container {
-    height: 85vh;
-    margin-bottom: 0;
-    border: none;
-    /* container border removal if any */
 }
 
 /* Slider Controls */
@@ -1183,4 +1095,10 @@ button.action-btn:disabled {
     padding: 1px 4px;
     border-radius: 6px;
     line-height: 1.3;
+}
+
+/* 探索結果へ自動スクロールしたときの上の余白 */
+#lin-results,
+#ns-results {
+    scroll-margin-top: 10px;
 }

@@ -293,7 +293,7 @@ function updateSearchEstimate(tab) {
     }
     const space = estimateSearchSpace(buildSearchSpec(tab));
     el.innerText = space > 0
-        ? `探索空間: ${space >= 1e4 ? '約' : ''}${formatJapaneseCount(space)}通り（枝刈りで厳密解を探索します）`
+        ? `探索空間: ${space >= 1e4 ? '約' : ''}${formatJapaneseCount(space)}通り`
         : (tab === 'ns'
             ? '探索候補がありません（固定枠と所持ノーブルの設定を確認してください）'
             : '探索候補がありません（除外モンスターの設定を確認してください）');
@@ -384,6 +384,12 @@ function swapSearchSides(tab) {
 
 // --- 実行 ---
 
+// 探索結果の位置まで自動でスクロール (別のタブを表示中なら何もしない)
+function scrollToResults(container) {
+    if (!container || container.offsetParent === null) return;
+    container.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
 // 実行中の探索を止める (discard=true なら結果を表示しない)
 function cancelSearch(tab, discard) {
     const runner = activeSearches[tab];
@@ -468,6 +474,7 @@ function runSearch(tab) {
         if (items.length === 0) {
             const msg = result.cancelled ? '探索を中止しました。' : '条件を満たす組合せが見つかりませんでした。';
             resultContainer.innerHTML = `<div style="text-align:center; padding:20px; color:#888;">${msg}</div>`;
+            scrollToResults(resultContainer);
             return;
         }
 
@@ -495,6 +502,7 @@ function runSearch(tab) {
             elapsed: result.elapsed,
             space: space
         });
+        scrollToResults(resultContainer);
     }).catch(err => {
         finishUI();
         console.error(err);
