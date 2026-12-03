@@ -36,9 +36,50 @@ document.addEventListener('DOMContentLoaded', () => {
     syncSliderLabels();
     initPatchSystem(); // Initialize Data/Patch System
     initNobleData();
+    restoreTyrantItems(); // 前回の秘伝・ノーブル入力を復元
+    ['secret3', 'secret2', 'noble'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('input', saveTyrantItems);
+    });
     SEARCH_TABS.forEach(updateSearchChildUI);
     updateOwnedNobleUI();
 });
+
+// --- Tyrant: 秘伝・ノーブル入力の保存 ---
+// 復元が終わるまでは保存しない (起動直後の初期値で上書きしないため)
+let tyrantItemsRestored = false;
+
+function saveTyrantItems() {
+    if (!tyrantItemsRestored) return;
+    try {
+        localStorage.setItem('mf_sim_tyrant_items', JSON.stringify({
+            s3: Number(document.getElementById('secret3').value),
+            s2: Number(document.getElementById('secret2').value),
+            nobleMode: nobleMode,
+            noble: Number(document.getElementById('noble').value) // ★モードなら星数、123モードなら加算値
+        }));
+    } catch (e) {
+        console.error(e); // ストレージが使えない環境でも動作は継続
+    }
+}
+
+function restoreTyrantItems() {
+    const saved = readStoredJSON('mf_sim_tyrant_items');
+    if (saved && typeof saved === 'object') {
+        const setSlider = (id, v) => {
+            const el = document.getElementById(id);
+            if (!el || typeof v !== 'number' || !Number.isFinite(v)) return;
+            el.value = Math.min(Number(el.max), Math.max(Number(el.min), v));
+        };
+        setSlider('secret3', saved.s3);
+        setSlider('secret2', saved.s2);
+        if (saved.nobleMode === 'star' || saved.nobleMode === 'val') toggleNobleMode(saved.nobleMode);
+        setSlider('noble', saved.noble);
+    }
+    syncSliderLabels();
+    onNobleInput(document.getElementById('noble').value);
+    tyrantItemsRestored = true;
+}
 
 function syncSliderLabels() {
     const s3 = document.getElementById('secret3');
@@ -931,6 +972,7 @@ function saveToLocalStorage() {
     } catch (e) {
         console.error(e); // ストレージが使えない環境でも動作は継続
     }
+    saveTyrantItems(); // リセットや「タイラントツールへ適用」での変更も保存
 }
 
 function isValidMonsterId(v) {
@@ -1655,6 +1697,7 @@ function toggleNobleMode(mode) {
     }
 
     onNobleInput(slider.value);
+    saveTyrantItems();
 }
 
 function onNobleInput(val) {
