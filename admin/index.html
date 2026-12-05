@@ -1,0 +1,724 @@
+<!DOCTYPE html>
+<!-- このファイルは admin/build.py が index.html から生成しています。直接編集せず、build.py を編集して実行してください。 -->
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <base href="../">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <!-- PWA Settings -->
+    <link rel="manifest" href="admin/manifest.json">
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="theme-color" content="#121212">
+
+    <title>LMF ギフトンツール（管理者版）</title>
+    <link rel="stylesheet" href="css/style.css?v=12">
+    <link rel="stylesheet" href="admin/admin.css?v=3">
+    <style>
+        html {
+            touch-action: manipulation;
+        }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+</head>
+
+<body>
+
+    <header>
+        <h1>LMF ギフトンツール<span class="admin-badge">管理者版</span></h1>
+    </header>
+
+    <main>
+        <!-- Feature 1: Gift & Tyrant -->
+        <section id="tab-gift" class="active">
+            <div id="tyrant-calc" class="feature-title">タイラントツール</div>
+
+            <!-- 1. Parents Input First -->
+            <div class="input-group">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <label style="margin-bottom:10px;">親・祖父母を指定</label>
+                    <button onclick="resetInputs('gift')"
+                        style="font-size:0.75rem; padding:4px 8px; background:#444; border:none; color:#eee; border-radius:4px; cursor:pointer;">リセット</button>
+                </div>
+
+                <div class="parent-grid-row">
+                    <div class="parent-label">父親側</div>
+                    <div>
+                        <div style="font-size:0.7rem; color:#888; text-align:center; margin-bottom:2px;">父親</div>
+                        <div class="monster-btn large placeholder" data-slot="gf_f" onclick="openMonsterModal('gf_f')">
+                            選択</div>
+                    </div>
+                    <div>
+                        <div style="font-size:0.7rem; color:#888; text-align:center; margin-bottom:2px;">祖父</div>
+                        <div class="monster-btn large placeholder" data-slot="gf_ff"
+                            onclick="openMonsterModal('gf_ff')">選択</div>
+                    </div>
+                    <div>
+                        <div style="font-size:0.7rem; color:#888; text-align:center; margin-bottom:2px;">祖母</div>
+                        <div class="monster-btn large placeholder" data-slot="gf_fm"
+                            onclick="openMonsterModal('gf_fm')">選択</div>
+                    </div>
+                </div>
+
+                <div class="parent-grid-row">
+                    <div class="parent-label">母親側</div>
+                    <div>
+                        <div style="font-size:0.7rem; color:#888; text-align:center; margin-bottom:2px;">母親</div>
+                        <div class="monster-btn large placeholder" data-slot="gf_m" onclick="openMonsterModal('gf_m')">
+                            選択</div>
+                    </div>
+                    <div>
+                        <div style="font-size:0.7rem; color:#888; text-align:center; margin-bottom:2px;">祖父</div>
+                        <div class="monster-btn large placeholder" data-slot="gf_mf"
+                            onclick="openMonsterModal('gf_mf')">選択</div>
+                    </div>
+                    <div>
+                        <div style="font-size:0.7rem; color:#888; text-align:center; margin-bottom:2px;">祖母</div>
+                        <div class="monster-btn large placeholder" data-slot="gf_mm"
+                            onclick="openMonsterModal('gf_mm')">選択</div>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- 2. Items Second -->
+            <div class="input-group">
+                <label>共通秘伝・加算値</label>
+                <div class="slider-container">
+                    <label>共通秘伝III (<span id="v3-val">0</span>個)</label>
+                    <div class="slider-wrapper">
+                        <button class="adjust-btn" onclick="adjustSlider('secret3', -1)">-</button>
+                        <div class="slider-track-container">
+                            <input type="range" id="secret3" min="0" max="20" value="0" list="list-secret3"
+                                oninput="document.getElementById('v3-val').innerText = this.value">
+                            <div class="slider-markers">
+                                <span class="marker-label" style="left: 0%">0</span>
+                                <span class="marker-label" style="left: 50%">10</span>
+                                <span class="marker-label" style="left: 100%">20</span>
+                            </div>
+                        </div>
+                        <button class="adjust-btn" onclick="adjustSlider('secret3', 1)">+</button>
+                    </div>
+                </div>
+                <div class="slider-container">
+                    <label>共通秘伝II (<span id="v2-val">0</span>個)</label>
+                    <div class="slider-wrapper">
+                        <button class="adjust-btn" onclick="adjustSlider('secret2', -1)">-</button>
+                        <div class="slider-track-container">
+                            <input type="range" id="secret2" min="0" max="20" value="0" list="list-secret2"
+                                oninput="document.getElementById('v2-val').innerText = this.value">
+                            <div class="slider-markers">
+                                <span class="marker-label" style="left: 0%">0</span>
+                                <span class="marker-label" style="left: 50%">10</span>
+                                <span class="marker-label" style="left: 100%">20</span>
+                            </div>
+                        </div>
+                        <button class="adjust-btn" onclick="adjustSlider('secret2', 1)">+</button>
+                    </div>
+                </div>
+                <div class="slider-container">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px;">
+                        <label style="margin:0;">
+                            <span id="noble-label-text">ノーブル加算値</span>: <span id="noble-val">0</span>
+                        </label>
+                        <div class="segment-control">
+                            <div id="nb-mode-star" class="segment-item" onclick="toggleNobleMode('star')">★</div>
+                            <div id="nb-mode-val" class="segment-item active" onclick="toggleNobleMode('val')">123</div>
+                        </div>
+                    </div>
+                    <div class="slider-wrapper">
+                        <button class="adjust-btn" onclick="adjustSlider('noble', -1)">-</button>
+                        <div class="slider-track-container">
+                            <input type="range" id="noble" min="0" max="300" value="0"
+                                oninput="onNobleInput(this.value)">
+                            <div class="slider-markers" id="noble-markers">
+                                <span class="marker-label" style="left: 0%">0</span>
+                                <span class="marker-label" style="left: 50%">150</span>
+                                <span class="marker-label" style="left: 100%">300</span>
+                            </div>
+                        </div>
+                        <button class="adjust-btn" onclick="adjustSlider('noble', 1)">+</button>
+                    </div>
+                </div>
+            </div>
+
+            <button class="action-btn" onclick="runGiftSearch()">相性計算 / 一覧表示</button>
+
+            <div id="gift-results" class="result-grid">
+                <!-- Results will be injected here -->
+            </div>
+        </section>
+
+        <!-- Feature 2: 系統探索 (旧 補完探索・詳細探索・汎用探索を統合) -->
+        <section id="tab-lineage">
+            <div class="feature-title">系統探索</div>
+
+            <div class="input-group">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <label>育成モンスター (子)</label>
+                    <button onclick="resetInputs('lin')"
+                        style="font-size:0.75rem; padding:4px 8px; background:#444; border:none; color:#eee; border-radius:4px; cursor:pointer;">リセット</button>
+                </div>
+                <div class="monster-selector-row">
+                    <div id="lin-child-btn" class="monster-btn large placeholder child-select-btn"
+                        onclick="openChildModal('lin')">選択</div>
+                </div>
+                <div class="input-note">※複数選ぶと、選んだ子すべてに強い組合せを探索します</div>
+            </div>
+
+            <!-- 目標相性値 (子が2体以上のときだけ表示) -->
+            <div id="lin-target-val-area" class="input-group" style="display:none;">
+                <label>目標相性値: <span id="lin-target-val-disp" class="target-val-disp is-none">指定なし</span></label>
+                <div class="slider-wrapper">
+                    <button class="adjust-btn" onclick="adjustSearchTarget('lin', -1)">-</button>
+                    <div class="slider-track-container">
+                        <input type="range" id="lin-target-val" min="349" max="550" step="1" value="349"
+                            list="lin-target-ticks" oninput="onSearchTargetInput('lin')">
+                        <datalist id="lin-target-ticks">
+                            <option value="349"></option>
+                            <option value="420"></option>
+                        </datalist>
+                        <div class="slider-markers">
+                            <span class="marker-label" style="left:10px;">指定なし</span>
+                            <span class="marker-label marker-accent" style="left:calc(10px + (100% - 20px) * 0.3532);">420 基準</span>
+                            <span class="marker-label" style="left:calc(100% - 10px);">550</span>
+                        </div>
+                    </div>
+                    <button class="adjust-btn" onclick="adjustSearchTarget('lin', 1)">+</button>
+                </div>
+                <div id="lin-target-note" class="input-note">選んだ子全員の最低値が最大になる組合せを探索します</div>
+            </div>
+
+            <!-- 父親側除外 -->
+            <div class="input-group">
+                <label>父親側 除外モンスター</label>
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <button class="action-btn"
+                        style="background:#444; font-size:0.9rem; width:auto; padding:8px 15px; margin-top:0;"
+                        onclick="openDetailExclusionModal('father')">設定を開く</button>
+                    <div id="exclusion-count-det-f" style="font-size:0.8rem; color:#aaa;">0体 除外中</div>
+                </div>
+                <div id="exclusion-icons-det-f" class="excluded-list"></div>
+            </div>
+
+            <!-- 母親側除外 -->
+            <div class="input-group">
+                <label>母親側 除外モンスター</label>
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <button class="action-btn"
+                        style="background:#444; font-size:0.9rem; width:auto; padding:8px 15px; margin-top:0;"
+                        onclick="openDetailExclusionModal('mother')">設定を開く</button>
+                    <div id="exclusion-count-det-m" style="font-size:0.8rem; color:#aaa;">0体 除外中</div>
+                </div>
+                <div id="exclusion-icons-det-m" class="excluded-list"></div>
+            </div>
+
+            <!-- 目標相性シンボル (推奨秘伝数の計算用。目標相性値を指定したときは非表示) -->
+            <div id="lin-symbol-area" class="input-group">
+                <label>目標相性シンボル (推奨秘伝数の計算に使用)</label>
+                <select id="lin-target-symbol"
+                    style="width:100%; padding:10px; background:#333; color:white; border:1px solid #555;">
+                    <option value="999">指定なし (最大値を探索)</option>
+                    <option value="660">👑 (660~)</option>
+                    <option value="614">☆ (614~)</option>
+                    <option value="490">◎ (490~)</option>
+                </select>
+            </div>
+
+            <div class="input-group">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                    <label style="margin:0;">固定枠 (空欄は探索)</label>
+                    <button class="swap-btn" onclick="swapSearchSides('lin')">⇅ 父母入れ替え</button>
+                </div>
+
+                <div class="parent-grid-row">
+                    <div class="parent-label">父親側</div>
+                    <div>
+                        <div class="slot-caption">父親</div>
+                        <div class="monster-btn placeholder" data-slot="lin_f" onclick="openMonsterModal('lin_f')">選択</div>
+                    </div>
+                    <div>
+                        <div class="slot-caption">祖父</div>
+                        <div class="monster-btn placeholder" data-slot="lin_ff" onclick="openMonsterModal('lin_ff')">選択</div>
+                    </div>
+                    <div>
+                        <div class="slot-caption">祖母</div>
+                        <div class="monster-btn placeholder" data-slot="lin_fm" onclick="openMonsterModal('lin_fm')">選択</div>
+                    </div>
+                </div>
+
+                <div class="parent-grid-row">
+                    <div class="parent-label">母親側</div>
+                    <div>
+                        <div class="slot-caption">母親</div>
+                        <div class="monster-btn placeholder" data-slot="lin_m" onclick="openMonsterModal('lin_m')">選択</div>
+                    </div>
+                    <div>
+                        <div class="slot-caption">祖父</div>
+                        <div class="monster-btn placeholder" data-slot="lin_mf" onclick="openMonsterModal('lin_mf')">選択</div>
+                    </div>
+                    <div>
+                        <div class="slot-caption">祖母</div>
+                        <div class="monster-btn placeholder" data-slot="lin_mm" onclick="openMonsterModal('lin_mm')">選択</div>
+                    </div>
+                </div>
+                <div class="input-note">※父母入れ替えは、固定枠と除外設定をまとめて入れ替えます</div>
+            </div>
+
+            <div id="lin-search-space" class="search-space-note"></div>
+            <button id="lin-run-btn" class="action-btn" onclick="runSearch('lin')">系統探索</button>
+            <div id="lin-loading" style="display:none; text-align:center; margin-top:20px;">
+                <div class="loader"></div>
+                <div id="lin-progress-text" style="margin-top:10px; color:#aaa; font-size:0.9rem;">探索中...</div>
+                <div class="progress-track">
+                    <div id="lin-progress-bar" class="progress-bar"></div>
+                </div>
+                <button class="cancel-btn" onclick="cancelSearch('lin', false)">中止</button>
+            </div>
+            <div id="lin-results"></div>
+        </section>
+
+        <!-- Feature 3: 高潔探索 (ノーブルだけ・所持状況を考慮) -->
+        <section id="tab-noble">
+            <div class="feature-title">高潔探索</div>
+            <div class="feature-lead">ノーブルだけで、実際に作れる系統を探索します。父母は所持しているノーブルを使います。「レンタルを使用する」がオンなら、祖父母に父親側・母親側それぞれ1体まで未所持（レンタル）も使えます。</div>
+
+            <div class="input-group">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <label>育成モンスター (子)</label>
+                    <button onclick="resetInputs('ns')"
+                        style="font-size:0.75rem; padding:4px 8px; background:#444; border:none; color:#eee; border-radius:4px; cursor:pointer;">リセット</button>
+                </div>
+                <div class="monster-selector-row">
+                    <div id="ns-child-btn" class="monster-btn large placeholder child-select-btn"
+                        onclick="openChildModal('ns')">選択</div>
+                </div>
+                <div class="input-note">※複数選ぶと、選んだ子すべてに強い組合せを探索します</div>
+            </div>
+
+            <!-- 目標相性値 (子が2体以上のときだけ表示) -->
+            <div id="ns-target-val-area" class="input-group" style="display:none;">
+                <label>目標相性値: <span id="ns-target-val-disp" class="target-val-disp is-none">指定なし</span></label>
+                <div class="slider-wrapper">
+                    <button class="adjust-btn" onclick="adjustSearchTarget('ns', -1)">-</button>
+                    <div class="slider-track-container">
+                        <input type="range" id="ns-target-val" min="349" max="550" step="1" value="349"
+                            list="ns-target-ticks" oninput="onSearchTargetInput('ns')">
+                        <datalist id="ns-target-ticks">
+                            <option value="349"></option>
+                            <option value="420"></option>
+                        </datalist>
+                        <div class="slider-markers">
+                            <span class="marker-label" style="left:10px;">指定なし</span>
+                            <span class="marker-label marker-accent" style="left:calc(10px + (100% - 20px) * 0.3532);">420 基準</span>
+                            <span class="marker-label" style="left:calc(100% - 10px);">550</span>
+                        </div>
+                    </div>
+                    <button class="adjust-btn" onclick="adjustSearchTarget('ns', 1)">+</button>
+                </div>
+                <div id="ns-target-note" class="input-note">選んだ子全員の最低値が最大になる組合せを探索します</div>
+            </div>
+
+            <!-- 所持ノーブル (父母共通) -->
+            <div class="input-group">
+                <label>所持ノーブル (父母共通)</label>
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <button class="action-btn"
+                        style="background:#444; font-size:0.9rem; width:auto; padding:8px 15px; margin-top:0;"
+                        onclick="openOwnedModal()">設定を開く</button>
+                    <div id="ns-owned-count" style="font-size:0.8rem; color:#aaa;">所持 0体 / 未所持 0体</div>
+                </div>
+                <label class="rental-toggle">
+                    <input type="checkbox" id="ns-use-rental" checked onchange="setNobleUseRental(this.checked)">
+                    <span>レンタルを使用する<small>（祖父母に各側1体まで未所持を使う）</small></span>
+                </label>
+                <div class="owned-list-label">所持（父母・祖父母に使用）</div>
+                <div id="ns-owned-icons" class="excluded-list owned-list"></div>
+                <div id="ns-unowned-label" class="owned-list-label">未所持（祖父母のレンタル候補）</div>
+                <div id="ns-unowned-icons" class="excluded-list owned-list unowned"></div>
+            </div>
+
+            <!-- 目標相性シンボル (推奨秘伝数の計算用。目標相性値を指定したときは非表示) -->
+            <div id="ns-symbol-area" class="input-group">
+                <label>目標相性シンボル (推奨秘伝数の計算に使用)</label>
+                <select id="ns-target-symbol"
+                    style="width:100%; padding:10px; background:#333; color:white; border:1px solid #555;">
+                    <option value="999">指定なし (最大値を探索)</option>
+                    <option value="660">👑 (660~)</option>
+                    <option value="614">☆ (614~)</option>
+                    <option value="490">◎ (490~)</option>
+                </select>
+            </div>
+
+            <div class="input-group">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                    <label style="margin:0;">固定枠 (空欄は探索)</label>
+                    <button class="swap-btn" onclick="swapSearchSides('ns')">⇅ 父母入れ替え</button>
+                </div>
+
+                <div class="parent-grid-row">
+                    <div class="parent-label">父親側</div>
+                    <div>
+                        <div class="slot-caption">父親</div>
+                        <div class="monster-btn placeholder" data-slot="ns_f" onclick="openMonsterModal('ns_f')">選択</div>
+                    </div>
+                    <div>
+                        <div class="slot-caption">祖父</div>
+                        <div class="monster-btn placeholder" data-slot="ns_ff" onclick="openMonsterModal('ns_ff')">選択</div>
+                    </div>
+                    <div>
+                        <div class="slot-caption">祖母</div>
+                        <div class="monster-btn placeholder" data-slot="ns_fm" onclick="openMonsterModal('ns_fm')">選択</div>
+                    </div>
+                </div>
+
+                <div class="parent-grid-row">
+                    <div class="parent-label">母親側</div>
+                    <div>
+                        <div class="slot-caption">母親</div>
+                        <div class="monster-btn placeholder" data-slot="ns_m" onclick="openMonsterModal('ns_m')">選択</div>
+                    </div>
+                    <div>
+                        <div class="slot-caption">祖父</div>
+                        <div class="monster-btn placeholder" data-slot="ns_mf" onclick="openMonsterModal('ns_mf')">選択</div>
+                    </div>
+                    <div>
+                        <div class="slot-caption">祖母</div>
+                        <div class="monster-btn placeholder" data-slot="ns_mm" onclick="openMonsterModal('ns_mm')">選択</div>
+                    </div>
+                </div>
+                <div class="input-note">※固定枠に置けるのはノーブルだけです。父母入れ替えは固定枠を入れ替えます</div>
+            </div>
+
+            <div id="ns-search-space" class="search-space-note"></div>
+            <button id="ns-run-btn" class="action-btn" onclick="runSearch('ns')">高潔探索</button>
+            <div id="ns-loading" style="display:none; text-align:center; margin-top:20px;">
+                <div class="loader"></div>
+                <div id="ns-progress-text" style="margin-top:10px; color:#aaa; font-size:0.9rem;">探索中...</div>
+                <div class="progress-track">
+                    <div id="ns-progress-bar" class="progress-bar"></div>
+                </div>
+                <button class="cancel-btn" onclick="cancelSearch('ns', false)">中止</button>
+            </div>
+            <div id="ns-results"></div>
+        </section>
+
+        <!-- 管理者版のみ: 汎用セット探索 -->
+        <section id="tab-generic">
+            <div class="feature-title">汎用セット探索<span class="admin-badge">管理者版</span></div>
+            <div class="feature-lead">片親側（親・祖父・祖母）を1セットに固定し、相方を子ごとに選び直す使い方で、どのセットが最も汎用的かを全通り比べます。</div>
+
+            <div class="input-group">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <label>育成モンスター (子)</label>
+                    <button onclick="gsReset()"
+                        style="font-size:0.75rem; padding:4px 8px; background:#444; border:none; color:#eee; border-radius:4px; cursor:pointer;">リセット</button>
+                </div>
+                <div class="monster-selector-row">
+                    <div id="gs-child-btn" class="monster-btn large placeholder child-select-btn"
+                        onclick="openChildModal('gs')">選択</div>
+                </div>
+                <div class="input-note">※選んだ子それぞれについて、最適な相方を選んだときの値で比べます</div>
+            </div>
+
+            <div class="input-group">
+                <label>ノーブル（汎用セットと相方の祖父母1枠に使用）</label>
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <button class="action-btn"
+                        style="background:#444; font-size:0.9rem; width:auto; padding:8px 15px; margin-top:0;"
+                        onclick="gsOpenNobleModal()">設定を開く</button>
+                    <div id="gs-noble-count" style="font-size:0.8rem; color:#aaa;">0体</div>
+                </div>
+                <div id="gs-noble-icons" class="excluded-list owned-list"></div>
+                <label class="rental-toggle">
+                    <input type="checkbox" id="gs-partner-noble" checked onchange="gsSetPartnerNoble(this.checked)">
+                    <span>相方の祖父母のうち1体はノーブルにする<small>（オフなら相方は自由）</small></span>
+                </label>
+            </div>
+
+            <div class="input-group">
+                <label>汎用セットを置く側</label>
+                <div id="gs-side-tabs" class="sub-tabs" style="margin-bottom:0;">
+                    <div class="sub-tab active" data-side="either" onclick="gsSetSide('either')">子ごとに良いほう</div>
+                    <div class="sub-tab" data-side="father" onclick="gsSetSide('father')">父親側</div>
+                    <div class="sub-tab" data-side="mother" onclick="gsSetSide('mother')">母親側</div>
+                </div>
+            </div>
+
+            <div class="input-group">
+                <label>並べ替え</label>
+                <select id="gs-sort" onchange="gsSetSort(this.value)"
+                    style="width:100%; padding:10px; background:#333; color:white; border:1px solid #555;">
+                    <option value="maxLoss">最大下がり幅が小さい順（苦手な子を作らない）</option>
+                    <option value="avg">平均値が高い順</option>
+                    <option value="min">最低値が高い順</option>
+                    <option value="avgLoss">平均下がり幅が小さい順</option>
+                </select>
+            </div>
+
+            <div id="gs-search-space" class="search-space-note"></div>
+            <button id="gs-run-btn" class="action-btn" onclick="runGenericSearch()">汎用セット探索</button>
+            <div id="gs-results"></div>
+        </section>
+
+        <!-- Feature 5: Data Management -->
+        <section id="tab-data">
+            <div class="feature-title">データ管理</div>
+
+            <div class="input-group" id="patch-settings-group">
+                <div id="patch-config-container">
+                    <label>パッチ設定</label>
+                    <div id="patch-toggle-area" style="display:flex; gap:10px; margin-bottom:10px;">
+                        <label style="display:flex; align-items:center; cursor:pointer;">
+                            <input type="checkbox" id="overlay-toggle" onchange="toggleOverlaySetting()">
+                            <span style="margin-left:5px;">パッチ適用ON/OFFスイッチを表示する</span>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Matrix Operations -->
+                <div id="matrix-ops-container" style="display:flex; gap:10px; flex-wrap:wrap;">
+                    <button class="action-btn" style="flex:1; margin-top:0;" onclick="exportPatch()">エクスポート
+                        (パッチ)</button>
+                    <button class="action-btn" style="flex:1; margin-top:0; position:relative;">
+                        インポート (パッチ)
+                        <input type="file" id="patch-file-input" accept=".json"
+                            style="position:absolute; top:0; left:0; width:100%; height:100%; opacity:0; cursor:pointer;"
+                            onchange="importPatch(this)">
+                    </button>
+                    <button class="action-btn" style="background:#555; margin-top:10px;" onclick="resetPatch()">元の数値に戻す
+                        (パッチリセット)</button>
+                </div>
+
+                <!-- Noble Operations (Hidden by default) -->
+                <div id="noble-ops-container" style="display:none; gap:10px; flex-wrap:wrap;">
+                    <button class="action-btn" style="flex:1; margin-top:0;" onclick="exportNobleData()">エクスポート
+                        (ノーブル)</button>
+                    <button class="action-btn" style="flex:1; margin-top:0; position:relative;">
+                        インポート (ノーブル)
+                        <input type="file" id="noble-file-input" accept=".json"
+                            style="position:absolute; top:0; left:0; width:100%; height:100%; opacity:0; cursor:pointer;"
+                            onchange="importPatch(this)">
+                    </button>
+                    <button class="action-btn" style="background:#555; margin-top:10px;"
+                        onclick="resetNobleData()">元の数値に戻す
+                        (ノーブルリセット)</button>
+                </div>
+            </div>
+
+            <div class="sub-tabs" style="margin-top:20px; margin-bottom:10px;">
+                <div id="dt-tab-matrix" class="sub-tab active" onclick="switchDataTab('matrix')">基礎相性値</div>
+                <div id="dt-tab-noble" class="sub-tab" onclick="switchDataTab('noble')">ノーブル秘伝</div>
+                <div id="dt-tab-bloodline" class="sub-tab" onclick="switchDataTab('bloodline')">血統データ</div>
+            </div>
+
+            <div id="data-view-matrix" class="matrix-container">
+                <table class="matrix-table" id="matrix-table">
+                    <!-- JS Injected -->
+                </table>
+            </div>
+
+            <div id="data-view-noble" class="matrix-container"
+                style="display:none; text-align:center; background:none; border:none; max-height:none; overflow:visible;">
+                <!-- JS Injected Grid -->
+            </div>
+
+            <div id="data-view-bloodline"
+                style="display:none; overflow:auto; max-height:70vh;">
+                <!-- JS Injected Bloodline Table -->
+            </div>
+        </section>
+
+    </main>
+
+    <nav class="bottom-nav">
+        <a class="nav-item active" onclick="switchTab('tab-gift', this)">
+            <span class="nav-icon">🎁</span>
+            <span>Tyrant</span>
+        </a>
+        <a class="nav-item" onclick="switchTab('tab-lineage', this)">
+            <span class="nav-icon">🔍</span>
+            <span>系統探索</span>
+        </a>
+        <a class="nav-item" onclick="switchTab('tab-noble', this)">
+            <span class="nav-icon">💎</span>
+            <span>高潔探索</span>
+        </a>
+        <a class="nav-item" onclick="switchTab('tab-generic', this)">
+            <span class="nav-icon">🧩</span>
+            <span>汎用セット</span>
+        </a>
+        <a class="nav-item" onclick="switchTab('tab-data', this)">
+            <span class="nav-icon">📊</span>
+            <span>データ</span>
+        </a>
+    </nav>
+
+    <!-- Overlay -->
+    <div id="patch-overlay" style="display:none;">
+        <div id="patch-toggle-btn" class="patch-toggle-switch" onclick="togglePatchActive()"></div>
+        <span id="patch-status-text">パッチOFF</span>
+    </div>
+
+    <!-- Modal -->
+    <div id="monster-modal" class="modal">
+        <div class="modal-content">
+            <h3 id="monster-modal-title">モンスターを選択</h3>
+            <div id="modal-grid" class="modal-grid">
+                <!-- Injected via JS -->
+            </div>
+            <button class="modal-close" onclick="closeModal()">閉じる</button>
+        </div>
+    </div>
+
+    <!-- 父親側・母親側 除外モーダル -->
+    <div id="detail-exclusion-modal" class="modal">
+        <div class="modal-content">
+            <h3 id="detail-exclusion-title">除外モンスター設定 (父親側)</h3>
+            <div style="display:flex; flex-wrap:wrap; justify-content:center; gap:6px; margin-bottom:8px;">
+                <button class="action-btn" style="width:auto; padding:5px 12px; font-size:0.8rem; background:#444;"
+                    onclick="selectNonNobleDetail()">非ノーブル</button>
+                <button class="action-btn" style="width:auto; padding:5px 12px; font-size:0.8rem; background:#444;"
+                    onclick="clearDetailExclusions()">一括解除</button>
+                <button id="detail-exclusion-copy-btn" class="action-btn"
+                    style="width:auto; padding:5px 12px; font-size:0.8rem; background:#444;"
+                    onclick="copyDetailExclusionToOtherSide()">反対側にコピー</button>
+            </div>
+            <div style="display:flex; flex-wrap:wrap; justify-content:center; gap:5px; margin-bottom:10px;">
+                <span style="font-size:0.75rem; color:#888; width:100%; text-align:center; margin-bottom:4px;">オーラで一括追加：</span>
+                <button class="aura-btn" style="background:#8B0000;" onclick="addDetailExclusionByAura('赤')">赤以外</button>
+                <button class="aura-btn" style="background:#1a3a8B;" onclick="addDetailExclusionByAura('青')">青以外</button>
+                <button class="aura-btn" style="background:#7a6a00;" onclick="addDetailExclusionByAura('黄')">黄以外</button>
+                <button class="aura-btn" style="background:#0a5a0a;" onclick="addDetailExclusionByAura('緑')">緑以外</button>
+                <button class="aura-btn" style="background:#555;" onclick="addDetailExclusionByAura('白')">白以外</button>
+                <button class="aura-btn" style="background:#222;" onclick="addDetailExclusionByAura('黒')">黒以外</button>
+            </div>
+            <p style="font-size:0.8rem; color:#aaa; margin-bottom:10px;">タップして除外/解除</p>
+            <div id="detail-exclusion-grid" class="modal-grid">
+                <!-- Injected via JS -->
+            </div>
+            <button class="modal-close" onclick="closeDetailExclusionModal()">完了</button>
+        </div>
+    </div>
+
+    <!-- 高潔探索: 所持ノーブル設定モーダル -->
+    <div id="owned-modal" class="modal">
+        <div class="modal-content">
+            <h3>所持ノーブルの設定</h3>
+            <div style="display:flex; flex-wrap:wrap; justify-content:center; gap:6px; margin-bottom:8px;">
+                <button class="action-btn" style="width:auto; padding:5px 12px; font-size:0.8rem; background:#444;"
+                    onclick="setAllOwnedNobles(true)">すべて所持</button>
+                <button class="action-btn" style="width:auto; padding:5px 12px; font-size:0.8rem; background:#444;"
+                    onclick="setAllOwnedNobles(false)">すべて未所持</button>
+            </div>
+            <p style="font-size:0.8rem; color:#aaa; margin-bottom:10px;">タップして所持/未所持を切り替え（自動で保存されます）</p>
+            <div id="owned-grid" class="modal-grid">
+                <!-- Injected via JS -->
+            </div>
+            <p style="font-size:0.75rem; color:#888; margin-top:10px;">※ノーブルかどうかは、データタブ「血統データ」のノーブル列で変更できます</p>
+            <button class="modal-close" onclick="closeOwnedModal()">完了</button>
+        </div>
+    </div>
+
+    <!-- 管理者版のみ: 汎用セットの子ごとの内訳 -->
+    <div id="gs-detail-modal" class="modal">
+        <div class="modal-content gs-detail-modal-content">
+            <div id="gs-detail-body"></div>
+            <button class="modal-close" onclick="gsCloseDetail()">閉じる</button>
+        </div>
+    </div>
+
+    <!-- 管理者版のみ: 汎用セット探索のノーブル設定 -->
+    <div id="gs-noble-modal" class="modal">
+        <div class="modal-content">
+            <h3>ノーブルの設定（汎用セット探索）</h3>
+            <div style="display:flex; flex-wrap:wrap; justify-content:center; gap:6px; margin-bottom:8px;">
+                <button class="action-btn" style="width:auto; padding:5px 12px; font-size:0.8rem; background:#444;"
+                    onclick="gsNoblesDefault()">初期設定（8体）</button>
+                <button class="action-btn" style="width:auto; padding:5px 12px; font-size:0.8rem; background:#444;"
+                    onclick="gsNoblesFromBloodline()">血統データのノーブルに合わせる</button>
+            </div>
+            <p style="font-size:0.8rem; color:#aaa; margin-bottom:10px;">タップして選択/解除（この画面だけの設定です）</p>
+            <div id="gs-noble-grid" class="modal-grid"></div>
+            <div style="margin-top:15px; text-align:right;">
+                <span id="gs-noble-modal-count" style="margin-right:15px; font-weight:bold; color:var(--accent-color);">0体 選択中</span>
+                <button class="modal-close" style="width:auto; display:inline-block;" onclick="gsCloseNobleModal()">完了</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 育成モンスター(子) 選択モーダル -->
+    <div id="child-modal" class="modal">
+        <div class="modal-content" style="max-width:600px;">
+            <h3>育成モンスター (子) の選択</h3>
+
+            <div class="sub-tabs" style="margin:10px 0 12px;">
+                <div id="child-pick-single" class="sub-tab active" onclick="setChildPickMode('single')">1体を選ぶ</div>
+                <div id="child-pick-multi" class="sub-tab" onclick="setChildPickMode('multi')">複数選ぶ</div>
+            </div>
+
+            <div id="child-multi-tools" style="display:none; margin-bottom:15px;">
+                <label>一括選択 (モン類)</label>
+                <div style="display:flex; flex-wrap:wrap; gap:5px; margin-top:5px;">
+                    <button class="action-btn group-btn" onclick="selectGroup('inorganic')">無機</button>
+                    <button class="action-btn group-btn" onclick="selectGroup('creation')">創造</button>
+                    <button class="action-btn group-btn" onclick="selectGroup('phantom')">幻霊</button>
+                    <button class="action-btn group-btn" onclick="selectGroup('demon')">魔族</button>
+                    <button class="action-btn group-btn" onclick="selectGroup('beast')">獣族</button>
+                    <button class="action-btn group-btn" onclick="selectGroup('monster')">怪物</button>
+                </div>
+                <div style="display:flex; gap:10px; margin-top:10px;">
+                    <button class="action-btn" style="background:#444;" onclick="selectAllChildren()">全選択</button>
+                    <button class="action-btn" style="background:#444;" onclick="clearAllChildren()">全解除</button>
+                </div>
+            </div>
+
+            <p id="child-pick-hint" style="font-size:0.8rem; color:#aaa; margin-bottom:10px;">タップした1体を選択します</p>
+            <div id="child-grid" class="modal-grid">
+                <!-- Injected via JS -->
+            </div>
+            <div style="margin-top:20px; text-align:right;">
+                <span id="child-count" style="margin-right:15px; font-weight:bold; color:var(--accent-color);">0体 選択中</span>
+                <button class="modal-close" style="width:auto; display:inline-block;"
+                    onclick="closeChildModal()">完了</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Edit Value Modal -->
+    <div id="edit-value-modal" class="modal">
+        <div class="modal-content" style="max-width:300px;">
+            <h3>相性値の変更</h3>
+            <div style="text-align:center; margin-bottom:15px;">
+                <div id="edit-target-label" style="font-size:0.9rem; color:#aaa; margin-bottom:5px;"></div>
+                <div style="display:flex; align-items:center; justify-content:center; gap:10px;">
+                    <img id="edit-child-img" src="" style="width:40px; height:40px;">
+                    <span style="font-size:1.5rem;">⬅</span>
+                    <img id="edit-parent-img" src="" style="width:40px; height:40px;">
+                </div>
+                <div style="font-size:0.75rem; color:#888; margin-top:5px;">(左:子 / 右:親)</div>
+            </div>
+
+            <label>相性値 (0-99)</label>
+            <input type="number" id="edit-val-input" style="font-size:1.2rem; text-align:center;">
+
+            <div style="display:flex; gap:10px; margin-top:20px;">
+                <button class="action-btn" onclick="confirmEditValue()">決定</button>
+                <button class="action-btn" style="background:#444;" onclick="closeEditModal()">キャンセル</button>
+            </div>
+            <button class="action-btn" style="background:#553333; margin-top:10px;"
+                onclick="resetEditValue()">元の数値に戻す</button>
+        </div>
+    </div>
+
+    <script src="js/data.js?v=12"></script>
+    <script src="js/search-engine.js?v=12"></script>
+    <script src="js/script.js?v=12"></script>
+    <script src="admin/generic-set.js?v=3"></script>
+</body>
+
+</html>
