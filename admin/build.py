@@ -15,7 +15,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / 'index.html'
 DST = ROOT / 'admin' / 'index.html'
 
-ADMIN_VERSION = '3'  # admin/*.js, admin/*.css を変えたら上げる (キャッシュ対策)
+ADMIN_VERSION = '4'  # admin/*.js, admin/*.css を変えたら上げる (キャッシュ対策)
 
 SECTION = '''        <!-- 管理者版のみ: 汎用セット探索 -->
         <section id="tab-generic">
@@ -35,19 +35,38 @@ SECTION = '''        <!-- 管理者版のみ: 汎用セット探索 -->
                 <div class="input-note">※選んだ子それぞれについて、最適な相方を選んだときの値で比べます</div>
             </div>
 
+            <!-- 所持ノーブル (高潔探索と共通) -->
             <div class="input-group">
-                <label>ノーブル（汎用セットと相方の祖父母1枠に使用）</label>
+                <label>所持ノーブル（高潔探索と共通）</label>
                 <div style="display:flex; justify-content:space-between; align-items:center;">
                     <button class="action-btn"
                         style="background:#444; font-size:0.9rem; width:auto; padding:8px 15px; margin-top:0;"
-                        onclick="gsOpenNobleModal()">設定を開く</button>
-                    <div id="gs-noble-count" style="font-size:0.8rem; color:#aaa;">0体</div>
+                        onclick="openOwnedModal()">設定を開く</button>
+                    <div id="gs-owned-count" style="font-size:0.8rem; color:#aaa;">所持 0体 / 未所持 0体</div>
                 </div>
-                <div id="gs-noble-icons" class="excluded-list owned-list"></div>
                 <label class="rental-toggle">
+                    <input type="checkbox" id="gs-use-ownership" checked onchange="gsSetUseOwnership(this.checked)">
+                    <span>所持状況を考慮する<small>（オフならノーブル全体で比べる）</small></span>
+                </label>
+                <label id="gs-use-rental-row" class="rental-toggle">
+                    <input type="checkbox" id="gs-use-rental" checked onchange="setNobleUseRental(this.checked)">
+                    <span>レンタルを使用する<small>（汎用セットの祖父母に1体まで未所持を使う・高潔探索と共通）</small></span>
+                </label>
+                <div class="owned-list-label">所持</div>
+                <div id="gs-owned-icons" class="excluded-list owned-list"></div>
+                <div id="gs-unowned-label" class="owned-list-label">未所持（汎用セットの祖父母のレンタル候補）</div>
+                <div id="gs-unowned-icons" class="excluded-list owned-list unowned"></div>
+                <div class="input-note">※所持状況を考慮するときは、汎用セットの親は所持ノーブルのみです。ノーブルの一覧はデータタブ「血統データ」のノーブル列で設定します</div>
+            </div>
+
+            <!-- 相方の条件 -->
+            <div class="input-group">
+                <label>相方の条件</label>
+                <label class="rental-toggle" style="margin-top:4px;">
                     <input type="checkbox" id="gs-partner-noble" checked onchange="gsSetPartnerNoble(this.checked)">
                     <span>相方の祖父母のうち1体はノーブルにする<small>（オフなら相方は自由）</small></span>
                 </label>
+                <div class="input-note">※相方の所持状況は考慮しません</div>
             </div>
 
             <div class="input-group">
@@ -88,25 +107,6 @@ MODAL = '''    <!-- 管理者版のみ: 汎用セットの子ごとの内訳 -->
         <div class="modal-content gs-detail-modal-content">
             <div id="gs-detail-body"></div>
             <button class="modal-close" onclick="gsCloseDetail()">閉じる</button>
-        </div>
-    </div>
-
-    <!-- 管理者版のみ: 汎用セット探索のノーブル設定 -->
-    <div id="gs-noble-modal" class="modal">
-        <div class="modal-content">
-            <h3>ノーブルの設定（汎用セット探索）</h3>
-            <div style="display:flex; flex-wrap:wrap; justify-content:center; gap:6px; margin-bottom:8px;">
-                <button class="action-btn" style="width:auto; padding:5px 12px; font-size:0.8rem; background:#444;"
-                    onclick="gsNoblesDefault()">初期設定（8体）</button>
-                <button class="action-btn" style="width:auto; padding:5px 12px; font-size:0.8rem; background:#444;"
-                    onclick="gsNoblesFromBloodline()">血統データのノーブルに合わせる</button>
-            </div>
-            <p style="font-size:0.8rem; color:#aaa; margin-bottom:10px;">タップして選択/解除（この画面だけの設定です）</p>
-            <div id="gs-noble-grid" class="modal-grid"></div>
-            <div style="margin-top:15px; text-align:right;">
-                <span id="gs-noble-modal-count" style="margin-right:15px; font-weight:bold; color:var(--accent-color);">0体 選択中</span>
-                <button class="modal-close" style="width:auto; display:inline-block;" onclick="gsCloseNobleModal()">完了</button>
-            </div>
         </div>
     </div>
 

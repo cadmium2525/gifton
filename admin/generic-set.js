@@ -4,15 +4,17 @@
 // 片親側 (親・祖父・祖母) を1セットに固定し、相方 (もう片方の親・祖父母) を
 // 子ごとに選び直す使い方で、どのセットが最も汎用的かを全通り比べる。
 //
-//   汎用セット : ノーブル一覧から 親1体 + 祖父母2体 (順不同・重複可)
-//   相方       : 親は33血統から自由。祖父母は「1体はノーブル」(設定でオフ可)、もう1体は自由
+//   汎用セット : ノーブル (データタブ「血統データ」のノーブル列) から 親1体 + 祖父母2体 (順不同・重複可)
+//                所持状況を考慮するときは高潔探索と同じ決まり:
+//                  親は所持ノーブルのみ、祖父母は「レンタルを使用する」なら1体まで未所持
+//                所持状況・「レンタルを使用する」は高潔探索と共通
+//   相方       : 親は33血統から自由。祖父母は「1体はノーブル」(設定でオフ可)、もう1体は自由。所持状況は見ない
 //   評価       : 子ごとに相方を最適に選んだときの相性値 (秘伝・ノーブル加算なし)
-//   下がり幅   : その子に合わせて汎用セットを作り分けた場合の最高値との差
+//   下がり幅   : その子に合わせて汎用セットを作り分けた場合 (同じ条件の候補の中で) の最高値との差
 //
-// js/script.js の関数・状態 (相性表、子の選択モーダル、タイラントへの適用など) を使う。
-// 保存キーは公開版と重ならないよう mf_admin_ で始める。
+// js/script.js の関数・状態 (相性表、ノーブル判定、所持状況、子の選択モーダル、タイラントへの適用など) を使う。
+// この画面だけの設定は公開版と重ならないキー mf_admin_generic に保存する。
 
-const GS_DEFAULT_NOBLE_NAMES = ['ピクシー', 'ハム', 'ニャー', 'アーク', 'ガリ', 'カワズモー', 'グジラ', 'プラント'];
 const GS_SIDE_LABELS = { either: '子ごとに良いほう', father: '父親側', mother: '母親側' };
 const GS_SORTS = {
     maxLoss: { label: '最大下がり幅が小さい順', cmp: (a, b) => a.maxLoss - b.maxLoss || b.avg - a.avg || b.min - a.min },
@@ -22,26 +24,20 @@ const GS_SORTS = {
 };
 const GS_PAGE = 20; // 順位表の初期表示件数
 
-let gsNobles = new Set();      // 汎用セットと相方の祖父母1枠に使うノーブル
+let gsUseOwnership = true;     // 所持状況を考慮するか (オフならノーブル全体で比べる)
 let gsPartnerNoble = true;     // 相方の祖父母のうち1体をノーブルにするか
 let gsSide = 'either';         // 汎用セットを置く側
 let gsSort = 'maxLoss';        // 並べ替え
 let gsLastResult = null;       // 直近の探索結果
 let gsShowAll = false;         // 順位表をすべて表示するか
 
-function gsDefaultNobles() {
-    return new Set(GS_DEFAULT_NOBLE_NAMES.map(n => MONSTER_NAMES.indexOf(n)).filter(i => i >= 0));
-}
-
 // --- 保存・復元 ---
 function gsLoad() {
-    const toIds = (arr) => new Set(Array.isArray(arr) ? arr.filter(isValidMonsterId) : []);
     const saved = readStoredJSON('mf_admin_generic');
     searchChildren.gs = new Set(MONSTER_NAMES.map((_, i) => i)); // 初期値: 全血統
-    gsNobles = gsDefaultNobles();
     if (saved && typeof saved === 'object') {
-        if (Array.isArray(saved.children)) searchChildren.gs = toIds(saved.children);
-        if (Array.isArray(saved.nobles)) gsNobles = toIds(saved.nobles);
+        if (Array.isArray(saved.children)) searchChildren.gs = new Set(saved.children.filter(isValidMonsterId));
+        if (typeof saved.useOwnership === 'boolean') gsUseOwnership = saved.useOwnership;
         if (typeof saved.partnerNoble === 'boolean') gsPartnerNoble = saved.partnerNoble;
         if (saved.side in GS_SIDE_LABELS) gsSide = saved.side;
         if (saved.sort in GS_SORTS) gsSort = saved.sort;
@@ -52,7 +48,7 @@ function gsSave() {
     try {
         localStorage.setItem('mf_admin_generic', JSON.stringify({
             children: Array.from(searchChildren.gs || []),
-            nobles: Array.from(gsNobles),
+            useOwnership: gsUseOwnership,
             partnerNoble: gsPartnerNoble,
             side: gsSide,
             sort: gsSort
@@ -62,7 +58,7 @@ function gsSave() {
     }
 }
 
-// 子の選択モーダル (script.js) を閉じたときなどに、この画面の設定も保存・表示更新する
+// script.js の処理に、この画面の保存・表示更新を足す
 const gsBaseSave = saveToLocalStorage;
 saveToLocalStorage = function () {
     gsBaseSave();
@@ -73,16 +69,55 @@ closeChildModal = function () {
     gsBaseCloseChild();
     if (childModalTab === 'gs') gsUpdateUI();
 };
+// 所持状況・レンタル設定・ノーブル列 (データタブ) が変わったとき
+const gsBaseOwnedUI = updateOwnedNobleUI;
+updateOwnedNobleUI = function () {
+    gsBaseOwnedUI();
+    gsUpdateUI();
+};
 
-// --- 計算 ---
-function gsNobleList() {
-    return MONSTER_NAMES.map((_, i) => i).filter(i => gsNobles.has(i));
+// --- 候補 ---
+// 汎用セットの候補。所持状況を考慮するときは高潔探索 (getNobleSearchPool) と同じ決まり
+function gsPool() {
+    const pool = getNobleSearchPool();
+    const base = { nobles: pool.nobles, owned: pool.owned, unowned: pool.unowned, useRental: pool.useRental };
+    if (!gsUseOwnership) {
+        return { ...base, mode: 'ignore', parents: pool.nobles, grandparents: pool.nobles, gpFilter: null };
+    }
+    return {
+        ...base,
+        mode: pool.useRental ? 'rental' : 'owned',
+        parents: pool.owned,
+        grandparents: pool.grandparents,
+        gpFilter: pool.rentalFilter || null
+    };
 }
 
+// 汎用セット候補: 親 × 祖父母 (順不同・重複可・祖父母の制約つき)
+function gsBuildSets(P) {
+    const sets = [];
+    const gp = P.grandparents;
+    for (const g of P.parents) {
+        for (let i = 0; i < gp.length; i++) {
+            for (let j = i; j < gp.length; j++) {
+                if (P.gpFilter && !P.gpFilter(gp[i], gp[j])) continue;
+                sets.push([g, gp[i], gp[j]]);
+            }
+        }
+    }
+    return sets;
+}
+
+const GS_MODE_LABELS = {
+    rental: '所持ノーブル（祖父母は1体までレンタル）',
+    owned: '所持ノーブルのみ（レンタルなし）',
+    ignore: '所持状況を考慮しない'
+};
+
+// --- 計算 ---
 // 汎用セットの全候補を評価する
-function gsCompute(children, nobles, partnerNoble, side) {
+function gsCompute(children, P, partnerNoble, side) {
     const C = COMPATIBILITY_MATRIX;
-    const N = MONSTER_NAMES.length;
     const ALL = MONSTER_NAMES.map((_, i) => i);
     const h = (c, p, x) => Math.min(C[p][x], C[c][x]); // 祖父母1体ぶん
     const argmax = (list, f) => {
@@ -96,7 +131,7 @@ function gsCompute(children, nobles, partnerNoble, side) {
     for (const c of children) {
         partner[c] = ALL.map(p => {
             const y = argmax(ALL, v => h(c, p, v));
-            const x = partnerNoble ? argmax(nobles, v => h(c, p, v)) : y;
+            const x = partnerNoble ? argmax(P.nobles, v => h(c, p, v)) : y;
             return { x, y, A: C[c][p] + h(c, p, x) + h(c, p, y) };
         });
     }
@@ -113,16 +148,10 @@ function gsCompute(children, nobles, partnerNoble, side) {
     const bp = {};
     for (const c of children) {
         bp[c] = {};
-        for (const g of nobles) bp[c][g] = { father: bestPartner(c, g, 'father'), mother: bestPartner(c, g, 'mother') };
+        for (const g of P.parents) bp[c][g] = { father: bestPartner(c, g, 'father'), mother: bestPartner(c, g, 'mother') };
     }
 
-    // 汎用セット候補: 親 × 祖父母 (順不同・重複可)
-    const sets = [];
-    for (const g of nobles) {
-        for (let i = 0; i < nobles.length; i++) {
-            for (let j = i; j < nobles.length; j++) sets.push([g, nobles[i], nobles[j]]);
-        }
-    }
+    const sets = gsBuildSets(P);
 
     const evalOne = (set, c) => {
         const [g, a, b] = set;
@@ -135,7 +164,7 @@ function gsCompute(children, nobles, partnerNoble, side) {
     };
 
     const values = sets.map(set => children.map(c => evalOne(set, c).v));
-    // 子ごとの「作り分けた場合」の最高値
+    // 子ごとの「作り分けた場合」の最高値 (同じ条件の候補の中で)
     const tailored = children.map((_, k) => Math.max(...values.map(row => row[k])));
     const rows = sets.map((set, s) => {
         const vals = values[s];
@@ -169,26 +198,70 @@ function gsCompute(children, nobles, partnerNoble, side) {
 const gsImg = (id, cls = '') => `<img src="images/${MONSTER_NAMES[id]}.png" class="${cls}" title="${MONSTER_NAMES[id]}" onerror="this.src=''">`;
 const gsNum = (v) => Number.isInteger(v) ? String(v) : v.toFixed(1);
 
+// 親・祖父・祖母のアイコンと名前。marked に含まれる血統 (未所持) はオレンジで示す
+function gsTrioHTML(trio, marked, titleCls = 'gs-icon-p') {
+    const isMarked = (id) => !!marked && marked.has(id);
+    const icon = (id, cls) => gsImg(id, cls + (isMarked(id) ? ' gs-unowned-icon' : ''));
+    const name = (id) => isMarked(id) ? `<span class="gs-unowned-name">${MONSTER_NAMES[id]}</span>` : MONSTER_NAMES[id];
+    return `${icon(trio[0], titleCls)}<span class="gs-gp">${icon(trio[1], 'gs-icon-gp')}${icon(trio[2], 'gs-icon-gp')}</span>`
+        + `<div class="gs-set-name">${name(trio[0])}（${name(trio[1])}・${name(trio[2])}）</div>`;
+}
+
+function gsSetLabel(set) {
+    return `${MONSTER_NAMES[set[0]]}（${MONSTER_NAMES[set[1]]}・${MONSTER_NAMES[set[2]]}）`;
+}
+
 function gsUpdateUI() {
-    const nobles = gsNobleList();
-    const countEl = document.getElementById('gs-noble-count');
-    if (countEl) countEl.innerText = `${nobles.length}体`;
-    const iconsEl = document.getElementById('gs-noble-icons');
-    if (iconsEl) iconsEl.innerHTML = nobles.length ? nobles.map(id => gsImg(id, 'owned-icon')).join('') : '<span class="owned-none">なし</span>';
+    const P = gsPool();
+
+    // 所持ノーブル (高潔探索と共通)
+    const countEl = document.getElementById('gs-owned-count');
+    if (countEl) countEl.innerText = `所持 ${P.owned.length}体 / 未所持 ${P.unowned.size}体`;
+    const icons = (ids) => ids.length
+        ? ids.map(id => gsImg(id, 'owned-icon')).join('')
+        : '<span class="owned-none">なし</span>';
+    const ownedEl = document.getElementById('gs-owned-icons');
+    if (ownedEl) ownedEl.innerHTML = icons(P.owned);
+    const unownedEl = document.getElementById('gs-unowned-icons');
+    if (unownedEl) {
+        unownedEl.innerHTML = icons(Array.from(P.unowned));
+        unownedEl.classList.toggle('rental-off', P.mode === 'owned');
+    }
+    const unownedLabel = document.getElementById('gs-unowned-label');
+    if (unownedLabel) {
+        unownedLabel.innerText = P.mode === 'rental'
+            ? '未所持（汎用セットの祖父母のレンタル候補）'
+            : P.mode === 'owned'
+                ? '未所持（レンタルを使用しないため探索に使いません）'
+                : '未所持（所持状況を考慮しないので探索に使います）';
+    }
+    const useOwnBox = document.getElementById('gs-use-ownership');
+    if (useOwnBox) useOwnBox.checked = gsUseOwnership;
+    const rentalBox = document.getElementById('gs-use-rental');
+    if (rentalBox) {
+        rentalBox.checked = P.useRental;
+        rentalBox.disabled = !gsUseOwnership;
+    }
+    const rentalRow = document.getElementById('gs-use-rental-row');
+    if (rentalRow) rentalRow.classList.toggle('gs-disabled', !gsUseOwnership);
+
     const partnerBox = document.getElementById('gs-partner-noble');
     if (partnerBox) partnerBox.checked = gsPartnerNoble;
     document.querySelectorAll('#gs-side-tabs .sub-tab').forEach(el => el.classList.toggle('active', el.dataset.side === gsSide));
     const sortSel = document.getElementById('gs-sort');
     if (sortSel) sortSel.value = gsSort;
 
-    const P = nobles.length;
-    const sets = P * P * (P + 1) / 2;
     const K = (searchChildren.gs || new Set()).size;
     const spaceEl = document.getElementById('gs-search-space');
     if (spaceEl) {
-        spaceEl.innerText = P === 0
-            ? 'ノーブルを1体以上選んでください'
-            : `汎用セット候補 ${sets.toLocaleString()}通り × 子 ${K}体`;
+        const count = gsBuildSets(P).length;
+        if (P.nobles.length === 0) {
+            spaceEl.innerText = 'ノーブルがいません（データタブの血統データで設定してください）';
+        } else if (gsUseOwnership && P.owned.length === 0) {
+            spaceEl.innerText = '所持ノーブルを設定すると探索できます';
+        } else {
+            spaceEl.innerText = `汎用セット候補 ${count.toLocaleString()}通り × 子 ${K}体`;
+        }
     }
 }
 
@@ -213,9 +286,16 @@ function gsSetPartnerNoble(checked) {
     gsUpdateUI();
 }
 
+function gsSetUseOwnership(checked) {
+    gsUseOwnership = !!checked;
+    gsSave();
+    gsUpdateUI();
+}
+
+// 子と、この画面の設定を初期値に戻す (所持状況・レンタル設定は高潔探索と共通なので変えない)
 function gsReset() {
     searchChildren.gs = new Set(MONSTER_NAMES.map((_, i) => i));
-    gsNobles = gsDefaultNobles();
+    gsUseOwnership = true;
     gsPartnerNoble = true;
     gsSide = 'either';
     gsSort = 'maxLoss';
@@ -226,67 +306,32 @@ function gsReset() {
     gsUpdateUI();
 }
 
-// --- ノーブル一覧の設定モーダル ---
-function gsOpenNobleModal() {
-    gsRenderNobleModal();
-    document.getElementById('gs-noble-modal').classList.add('open');
-}
-
-function gsCloseNobleModal() {
-    document.getElementById('gs-noble-modal').classList.remove('open');
-    gsUpdateUI();
-}
-
-function gsToggleNoble(id) {
-    if (gsNobles.has(id)) gsNobles.delete(id); else gsNobles.add(id);
-    gsSave();
-    gsRenderNobleModal();
-}
-
-function gsNoblesFromBloodline() {
-    gsNobles = new Set(getNobleMonsters());
-    gsSave();
-    gsRenderNobleModal();
-}
-
-function gsNoblesDefault() {
-    gsNobles = gsDefaultNobles();
-    gsSave();
-    gsRenderNobleModal();
-}
-
-function gsRenderNobleModal() {
-    const grid = document.getElementById('gs-noble-grid');
-    if (!grid) return;
-    grid.innerHTML = MONSTER_NAMES.map((name, id) => {
-        const on = gsNobles.has(id);
-        return `
-        <div class="modal-item owned-item ${on ? 'is-owned' : 'is-unowned'}" onclick="gsToggleNoble(${id})">
-            <img src="images/${name}.png" alt="${name}" style="width:32px; height:32px;">
-            <div>${name}</div>
-            <div class="owned-state">${on ? 'ノーブル' : '－'}</div>
-        </div>`;
-    }).join('');
-    const count = document.getElementById('gs-noble-modal-count');
-    if (count) count.innerText = `${gsNobles.size}体 選択中`;
-}
-
 // --- 実行 ---
 function runGenericSearch() {
     const children = Array.from(searchChildren.gs || []).sort((a, b) => a - b);
-    const nobles = gsNobleList();
+    const P = gsPool();
     if (children.length === 0) {
         alert('育成モンスター(子)を選択してください');
         return;
     }
-    if (nobles.length === 0) {
-        alert('ノーブルを1体以上選んでください');
+    if (P.nobles.length === 0) {
+        alert('ノーブルがいません。\nデータタブ「血統データ」のノーブル列で設定してください。');
+        return;
+    }
+    if (gsUseOwnership && P.owned.length === 0) {
+        alert('所持ノーブルが設定されていません。\n「設定を開く」から所持しているノーブルを選ぶか、「所持状況を考慮する」をオフにしてください。');
+        return;
+    }
+    if (gsBuildSets(P).length === 0) {
+        alert('条件に合う汎用セットがありません。所持ノーブルとレンタルの設定を確認してください。');
         return;
     }
     const t0 = performance.now();
-    const r = gsCompute(children, nobles, gsPartnerNoble, gsSide);
+    const r = gsCompute(children, P, gsPartnerNoble, gsSide);
     gsLastResult = {
-        ...r, children, nobles, partnerNoble: gsPartnerNoble, side: gsSide,
+        ...r, children, pool: P, partnerNoble: gsPartnerNoble, side: gsSide,
+        // 未所持のモンスターを結果で示す (所持状況が未設定のときは示さない)
+        marked: P.owned.length > 0 ? new Set(P.unowned) : null,
         elapsed: performance.now() - t0, selected: null
     };
     gsShowAll = false;
@@ -298,8 +343,11 @@ function gsSortedRows() {
     return [...gsLastResult.rows].sort(GS_SORTS[gsSort].cmp);
 }
 
-function gsSetLabel(set) {
-    return `${MONSTER_NAMES[set[0]]}（${MONSTER_NAMES[set[1]]}・${MONSTER_NAMES[set[2]]}）`;
+function gsMarkNote(R) {
+    if (!R.marked || R.marked.size === 0) return '';
+    if (R.pool.mode === 'rental') return 'オレンジは未所持（レンタル）のノーブルです。';
+    if (R.pool.mode === 'ignore') return 'オレンジは未所持のノーブルです（所持状況を考慮しない設定のため含まれています）。';
+    return '';
 }
 
 function gsRenderResults() {
@@ -308,8 +356,11 @@ function gsRenderResults() {
     const K = R.children.length;
     const childText = K === MONSTER_NAMES.length ? `全血統 ${K}体` : `${K}体`;
     container.innerHTML = `
-        <div class="search-status">汎用セット ${R.setCount.toLocaleString()}通りを全探索しました（子 ${childText} / ${GS_SIDE_LABELS[R.side]} / 相方の祖父母${R.partnerNoble ? '1体はノーブル' : 'は自由'}・${(R.elapsed / 1000).toFixed(2)}秒）</div>
-        <div class="gs-note">値は秘伝・ノーブル加算なしの相性値です。下がり幅は、その子に合わせて汎用セットを作り分けた場合の最高値との差です。行をタップすると子ごとの内訳を表示します。</div>
+        <div class="search-status">汎用セット ${R.setCount.toLocaleString()}通りを全探索しました（${(R.elapsed / 1000).toFixed(2)}秒）</div>
+        <div class="gs-conditions">
+            子: ${childText} ／ 汎用セット: ${GS_MODE_LABELS[R.pool.mode]} ／ 置く側: ${GS_SIDE_LABELS[R.side]} ／ 相方の祖父母: ${R.partnerNoble ? '1体はノーブル' : '自由'}
+        </div>
+        <div class="gs-note">値は秘伝・ノーブル加算なしの相性値です。下がり幅は、同じ条件の中でその子に合わせて汎用セットを作り分けた場合の最高値との差です。${gsMarkNote(R)}行をタップすると子ごとの内訳を表示します。</div>
         <div id="gs-ranking"></div>`;
     gsRenderRanking();
 }
@@ -330,7 +381,7 @@ function gsRenderRanking() {
             ${shown.map((r, i) => `
                 <tr class="${r.set.join(',') === selKey ? 'selected' : ''}" onclick="gsSelectSet(${r.set.join(',')})">
                     <td class="gs-rank">${i + 1}</td>
-                    <td class="gs-set">${gsImg(r.set[0], 'gs-icon-p')}<span class="gs-gp">${gsImg(r.set[1], 'gs-icon-gp')}${gsImg(r.set[2], 'gs-icon-gp')}</span><div class="gs-set-name">${gsSetLabel(r.set)}</div></td>
+                    <td class="gs-set">${gsTrioHTML(r.set, R.marked)}</td>
                     <td>${gsNum(r.maxLoss)}</td>
                     <td>${r.avgLoss.toFixed(1)}</td>
                     <td>${r.avg.toFixed(1)}</td>
@@ -377,15 +428,14 @@ function gsRenderDetail() {
     const row = R.rows.find(r => r.set.join(',') === set.join(','));
     const items = R.detail(set).sort((x, y) => y.loss - x.loss || x.v - y.v);
     R.detailItems = items;
-    const partnerText = (d) => {
-        const p = d.side === 'father' ? [d.combo.m, d.combo.mf, d.combo.mm] : [d.combo.f, d.combo.ff, d.combo.fm];
-        return `${gsImg(p[0], 'gs-icon-p')}<span class="gs-gp">${gsImg(p[1], 'gs-icon-gp')}${gsImg(p[2], 'gs-icon-gp')}</span><div class="gs-set-name">${gsSetLabel(p)}</div>`;
-    };
+    const partnerTrio = (d) => d.side === 'father' ? [d.combo.m, d.combo.mf, d.combo.mm] : [d.combo.f, d.combo.ff, d.combo.fm];
+    const note = gsMarkNote(R);
     el.innerHTML = `
         <div class="gs-detail-card">
             <div class="result-header">
-                <div class="gs-detail-title">${gsImg(set[0], 'gs-icon-title')}<span class="gs-gp">${gsImg(set[1], 'gs-icon-gp')}${gsImg(set[2], 'gs-icon-gp')}</span>${gsSetLabel(set)}</div>
+                <div class="gs-detail-title">${gsTrioHTML(set, R.marked, 'gs-icon-title')}</div>
                 <div class="result-sub">最大下がり幅 ${gsNum(row.maxLoss)} / 平均下がり幅 ${row.avgLoss.toFixed(1)} / 平均 ${row.avg.toFixed(1)} / 最低 ${gsNum(row.min)}</div>
+                ${note ? `<div class="gs-note" style="margin:4px 0 0;">${note}</div>` : ''}
             </div>
             <div class="gs-table-wrap">
             <table class="gs-table gs-detail-table">
@@ -397,13 +447,13 @@ function gsRenderDetail() {
                         <td>${gsNum(d.v)}<div class="gs-side">${R.side === 'either' ? (d.side === 'father' ? '父側' : '母側') : ''}</div></td>
                         <td>${gsNum(d.tailored)}</td>
                         <td>${gsNum(d.loss)}</td>
-                        <td class="gs-set">${partnerText(d)}<div class="gs-side">相方は${d.side === 'father' ? '母親側' : '父親側'}</div></td>
+                        <td class="gs-set">${gsTrioHTML(partnerTrio(d), null)}<div class="gs-side">相方は${d.side === 'father' ? '母親側' : '父親側'}</div></td>
                         <td><button class="mini-action-btn gs-apply-btn" onclick="gsApply(${i})" title="Tyrantへ適用">適用</button></td>
                     </tr>`).join('')}
                 </tbody>
             </table>
             </div>
-            <div class="gs-note">「適用」で、汎用セットと最適な相方の組合せを秘伝・ノーブルなしでTyrantに入れます。</div>
+            <div class="gs-note">相方の所持状況は考慮していません。「適用」で、汎用セットと最適な相方の組合せを秘伝・ノーブルなしでTyrantに入れます。</div>
         </div>`;
 }
 

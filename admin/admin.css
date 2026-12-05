@@ -26,6 +26,31 @@
     margin: 8px 0;
 }
 
+.gs-conditions {
+    font-size: 0.75rem;
+    color: #ccc;
+    text-align: center;
+    line-height: 1.5;
+    margin: 4px 0;
+}
+
+/* 未所持のノーブル (レンタル) */
+.gs-unowned-icon {
+    outline: 2px solid #e67e22;
+    outline-offset: -1px;
+    border-radius: 3px;
+}
+
+.gs-unowned-name {
+    color: #e67e22;
+    font-weight: bold;
+}
+
+/* 所持状況を考慮しないときのレンタル設定 */
+.gs-disabled {
+    opacity: 0.4;
+}
+
 .gs-sort-line {
     font-size: 0.8rem;
     color: var(--accent-color);
