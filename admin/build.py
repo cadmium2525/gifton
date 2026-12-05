@@ -15,24 +15,32 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / 'index.html'
 DST = ROOT / 'admin' / 'index.html'
 
-ADMIN_VERSION = '4'  # admin/*.js, admin/*.css を変えたら上げる (キャッシュ対策)
+ADMIN_VERSION = '5'  # admin/*.js, admin/*.css を変えたら上げる (キャッシュ対策)
 
 SECTION = '''        <!-- 管理者版のみ: 汎用セット探索 -->
         <section id="tab-generic">
             <div class="feature-title">汎用セット探索<span class="admin-badge">管理者版</span></div>
             <div class="feature-lead">片親側（親・祖父・祖母）を1セットに固定し、相方を子ごとに選び直す使い方で、どのセットが最も汎用的かを全通り比べます。</div>
 
+            <!-- 育成モンスター (子) のオーラ。子は全血統で固定 -->
             <div class="input-group">
                 <div style="display:flex; justify-content:space-between; align-items:center;">
-                    <label>育成モンスター (子)</label>
+                    <label>育成モンスター (子) のオーラ</label>
                     <button onclick="gsReset()"
                         style="font-size:0.75rem; padding:4px 8px; background:#444; border:none; color:#eee; border-radius:4px; cursor:pointer;">リセット</button>
                 </div>
-                <div class="monster-selector-row">
-                    <div id="gs-child-btn" class="monster-btn large placeholder child-select-btn"
-                        onclick="openChildModal('gs')">選択</div>
+                <div id="gs-aura-btns" class="gs-aura-row">
+                    <button class="aura-btn gs-aura-btn" data-aura="赤" style="background:#8B0000;" onclick="gsSetAura('赤')">赤</button>
+                    <button class="aura-btn gs-aura-btn" data-aura="青" style="background:#1a3a8B;" onclick="gsSetAura('青')">青</button>
+                    <button class="aura-btn gs-aura-btn" data-aura="黄" style="background:#7a6a00;" onclick="gsSetAura('黄')">黄</button>
+                    <button class="aura-btn gs-aura-btn" data-aura="緑" style="background:#0a5a0a;" onclick="gsSetAura('緑')">緑</button>
+                    <button class="aura-btn gs-aura-btn" data-aura="白" style="background:#555;" onclick="gsSetAura('白')">白</button>
+                    <button class="aura-btn gs-aura-btn" data-aura="黒" style="background:#222;" onclick="gsSetAura('黒')">黒</button>
+                    <button class="aura-btn gs-aura-btn" data-aura="" style="background:#444;" onclick="gsSetAura('')">指定なし</button>
                 </div>
-                <div class="input-note">※選んだ子それぞれについて、最適な相方を選んだときの値で比べます</div>
+                <div id="gs-aura-label" class="owned-list-label"></div>
+                <div id="gs-aura-icons" class="excluded-list owned-list"></div>
+                <div class="input-note">※子は全血統（33体）で比べます。相方の親と祖父母（ノーブル枠以外）は、データタブ「血統データ」でこのオーラにチェックがある血統から選びます</div>
             </div>
 
             <!-- 所持ノーブル (高潔探索と共通) -->
@@ -45,18 +53,14 @@ SECTION = '''        <!-- 管理者版のみ: 汎用セット探索 -->
                     <div id="gs-owned-count" style="font-size:0.8rem; color:#aaa;">所持 0体 / 未所持 0体</div>
                 </div>
                 <label class="rental-toggle">
-                    <input type="checkbox" id="gs-use-ownership" checked onchange="gsSetUseOwnership(this.checked)">
-                    <span>所持状況を考慮する<small>（オフならノーブル全体で比べる）</small></span>
-                </label>
-                <label id="gs-use-rental-row" class="rental-toggle">
                     <input type="checkbox" id="gs-use-rental" checked onchange="setNobleUseRental(this.checked)">
-                    <span>レンタルを使用する<small>（汎用セットの祖父母に1体まで未所持を使う・高潔探索と共通）</small></span>
+                    <span>レンタルを使用する<small>（汎用セットの祖父母に1体まで未所持を使う）</small></span>
                 </label>
                 <div class="owned-list-label">所持</div>
                 <div id="gs-owned-icons" class="excluded-list owned-list"></div>
                 <div id="gs-unowned-label" class="owned-list-label">未所持（汎用セットの祖父母のレンタル候補）</div>
                 <div id="gs-unowned-icons" class="excluded-list owned-list unowned"></div>
-                <div class="input-note">※所持状況を考慮するときは、汎用セットの親は所持ノーブルのみです。ノーブルの一覧はデータタブ「血統データ」のノーブル列で設定します</div>
+                <div class="input-note">※汎用セットの親は所持ノーブルのみです。全ノーブルを持っている前提で比べたいときは「設定を開く」で「すべて所持」にしてください（高潔探索にも反映されます）。ノーブルの一覧はデータタブ「血統データ」のノーブル列で設定します</div>
             </div>
 
             <!-- 相方の条件 -->
@@ -64,9 +68,9 @@ SECTION = '''        <!-- 管理者版のみ: 汎用セット探索 -->
                 <label>相方の条件</label>
                 <label class="rental-toggle" style="margin-top:4px;">
                     <input type="checkbox" id="gs-partner-noble" checked onchange="gsSetPartnerNoble(this.checked)">
-                    <span>相方の祖父母のうち1体はノーブルにする<small>（オフなら相方は自由）</small></span>
+                    <span>相方の祖父母のうち1体はノーブルにする<small>（オフならノーブル枠なし）</small></span>
                 </label>
-                <div class="input-note">※相方の所持状況は考慮しません</div>
+                <div class="input-note">※相方のノーブル枠は、オーラ・所持状況を問いません</div>
             </div>
 
             <div class="input-group">

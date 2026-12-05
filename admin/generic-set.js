@@ -4,15 +4,17 @@
 // 片親側 (親・祖父・祖母) を1セットに固定し、相方 (もう片方の親・祖父母) を
 // 子ごとに選び直す使い方で、どのセットが最も汎用的かを全通り比べる。
 //
+//   子         : 全血統 (33体) で固定。子のオーラを1色指定できる
 //   汎用セット : ノーブル (データタブ「血統データ」のノーブル列) から 親1体 + 祖父母2体 (順不同・重複可)
-//                所持状況を考慮するときは高潔探索と同じ決まり:
-//                  親は所持ノーブルのみ、祖父母は「レンタルを使用する」なら1体まで未所持
+//                高潔探索と同じ決まり: 親は所持ノーブルのみ、祖父母は「レンタルを使用する」なら1体まで未所持
 //                所持状況・「レンタルを使用する」は高潔探索と共通
-//   相方       : 親は33血統から自由。祖父母は「1体はノーブル」(設定でオフ可)、もう1体は自由。所持状況は見ない
+//   相方       : 親と祖父母 (ノーブル枠以外) は、子のオーラを持つ血統 (血統データのオーラ列) から選ぶ
+//                (オーラ指定なしなら33血統から)。祖父母の1体はノーブル枠 (設定でオフ可) で、
+//                ノーブル枠はオーラ・所持状況を問わない
 //   評価       : 子ごとに相方を最適に選んだときの相性値 (秘伝・ノーブル加算なし)
 //   下がり幅   : その子に合わせて汎用セットを作り分けた場合 (同じ条件の候補の中で) の最高値との差
 //
-// js/script.js の関数・状態 (相性表、ノーブル判定、所持状況、子の選択モーダル、タイラントへの適用など) を使う。
+// js/script.js の関数・状態 (相性表、血統データ、ノーブル判定、所持状況、タイラントへの適用など) を使う。
 // この画面だけの設定は公開版と重ならないキー mf_admin_generic に保存する。
 
 const GS_SIDE_LABELS = { either: '子ごとに良いほう', father: '父親側', mother: '母親側' };
@@ -23,8 +25,9 @@ const GS_SORTS = {
     avgLoss: { label: '平均下がり幅が小さい順', cmp: (a, b) => a.avgLoss - b.avgLoss || a.maxLoss - b.maxLoss || b.min - a.min }
 };
 const GS_PAGE = 20; // 順位表の初期表示件数
+const GS_AURAS = ['赤', '青', '黄', '緑', '白', '黒']; // 子のオーラ ('' は指定なし)
 
-let gsUseOwnership = true;     // 所持状況を考慮するか (オフならノーブル全体で比べる)
+let gsAura = '';               // 子のオーラ
 let gsPartnerNoble = true;     // 相方の祖父母のうち1体をノーブルにするか
 let gsSide = 'either';         // 汎用セットを置く側
 let gsSort = 'maxLoss';        // 並べ替え
@@ -34,10 +37,8 @@ let gsShowAll = false;         // 順位表をすべて表示するか
 // --- 保存・復元 ---
 function gsLoad() {
     const saved = readStoredJSON('mf_admin_generic');
-    searchChildren.gs = new Set(MONSTER_NAMES.map((_, i) => i)); // 初期値: 全血統
     if (saved && typeof saved === 'object') {
-        if (Array.isArray(saved.children)) searchChildren.gs = new Set(saved.children.filter(isValidMonsterId));
-        if (typeof saved.useOwnership === 'boolean') gsUseOwnership = saved.useOwnership;
+        if (GS_AURAS.includes(saved.aura)) gsAura = saved.aura;
         if (typeof saved.partnerNoble === 'boolean') gsPartnerNoble = saved.partnerNoble;
         if (saved.side in GS_SIDE_LABELS) gsSide = saved.side;
         if (saved.sort in GS_SORTS) gsSort = saved.sort;
@@ -47,8 +48,7 @@ function gsLoad() {
 function gsSave() {
     try {
         localStorage.setItem('mf_admin_generic', JSON.stringify({
-            children: Array.from(searchChildren.gs || []),
-            useOwnership: gsUseOwnership,
+            aura: gsAura,
             partnerNoble: gsPartnerNoble,
             side: gsSide,
             sort: gsSort
@@ -64,28 +64,25 @@ saveToLocalStorage = function () {
     gsBaseSave();
     gsSave();
 };
-const gsBaseCloseChild = closeChildModal;
-closeChildModal = function () {
-    gsBaseCloseChild();
-    if (childModalTab === 'gs') gsUpdateUI();
-};
 // 所持状況・レンタル設定・ノーブル列 (データタブ) が変わったとき
 const gsBaseOwnedUI = updateOwnedNobleUI;
 updateOwnedNobleUI = function () {
     gsBaseOwnedUI();
     gsUpdateUI();
 };
+// 血統データのオーラ列が変わったとき (相方の候補が変わる)
+const gsBaseToggleBloodline = toggleBloodlineCheck;
+toggleBloodlineCheck = function (name, aura, checked) {
+    gsBaseToggleBloodline(name, aura, checked);
+    if (aura !== 'ノーブル') gsUpdateUI(); // ノーブル列は updateOwnedNobleUI 経由で更新済み
+};
 
 // --- 候補 ---
-// 汎用セットの候補。所持状況を考慮するときは高潔探索 (getNobleSearchPool) と同じ決まり
+// 汎用セットの候補。高潔探索 (getNobleSearchPool) と同じ決まり
 function gsPool() {
     const pool = getNobleSearchPool();
-    const base = { nobles: pool.nobles, owned: pool.owned, unowned: pool.unowned, useRental: pool.useRental };
-    if (!gsUseOwnership) {
-        return { ...base, mode: 'ignore', parents: pool.nobles, grandparents: pool.nobles, gpFilter: null };
-    }
     return {
-        ...base,
+        nobles: pool.nobles, owned: pool.owned, unowned: pool.unowned, useRental: pool.useRental,
         mode: pool.useRental ? 'rental' : 'owned',
         parents: pool.owned,
         grandparents: pool.grandparents,
@@ -110,15 +107,26 @@ function gsBuildSets(P) {
 
 const GS_MODE_LABELS = {
     rental: '所持ノーブル（祖父母は1体までレンタル）',
-    owned: '所持ノーブルのみ（レンタルなし）',
-    ignore: '所持状況を考慮しない'
+    owned: '所持ノーブルのみ（レンタルなし）'
 };
+
+// 相方の親・祖父母 (ノーブル枠以外) の候補: 子のオーラを持つ血統 (指定なしなら全血統)
+function gsAuraMonsters(aura) {
+    const ids = MONSTER_NAMES.map((_, i) => i);
+    if (!aura) return ids;
+    return ids.filter(i => {
+        const d = currentBloodlineData[MONSTER_NAMES[i]];
+        return !!d && d[aura] === true;
+    });
+}
+
+const gsAuraText = (aura) => aura ? `${aura}オーラ` : 'オーラ指定なし';
 
 // --- 計算 ---
 // 汎用セットの全候補を評価する
-function gsCompute(children, P, partnerNoble, side) {
+// partnerIds: 相方の親と祖父母 (ノーブル枠以外) に使える血統
+function gsCompute(children, P, partnerNoble, side, partnerIds) {
     const C = COMPATIBILITY_MATRIX;
-    const ALL = MONSTER_NAMES.map((_, i) => i);
     const h = (c, p, x) => Math.min(C[p][x], C[c][x]); // 祖父母1体ぶん
     const argmax = (list, f) => {
         let best = list[0], bv = f(best);
@@ -126,19 +134,21 @@ function gsCompute(children, P, partnerNoble, side) {
         return best;
     };
 
-    // 相方の親 p ごとの最適な祖父母 (x: ノーブル枠, y: 自由枠) と、相方側の値 A = C[c][p] + 祖父母
+    // 相方の親 p ごとの最適な祖父母 (x: ノーブル枠, y: オーラ枠) と、相方側の値 A = C[c][p] + 祖父母
+    // 祖父母2体の値は足し算で独立なので、枠ごとに最大を選べばよい
     const partner = {};
     for (const c of children) {
-        partner[c] = ALL.map(p => {
-            const y = argmax(ALL, v => h(c, p, v));
+        partner[c] = {};
+        for (const p of partnerIds) {
+            const y = argmax(partnerIds, v => h(c, p, v));
             const x = partnerNoble ? argmax(P.nobles, v => h(c, p, v)) : y;
-            return { x, y, A: C[c][p] + h(c, p, x) + h(c, p, y) };
-        });
+            partner[c][p] = { x, y, A: C[c][p] + h(c, p, x) + h(c, p, y) };
+        }
     }
     // 汎用セットの親 g と子 c ごとに、相方の親を最適に選んだ値 (父母間の相性は向きで変わる)
     const bestPartner = (c, g, gSide) => {
-        let best = -Infinity, p0 = 0;
-        for (const p of ALL) {
+        let best = -Infinity, p0 = partnerIds[0];
+        for (const p of partnerIds) {
             const cross = gSide === 'father' ? C[g][p] : C[p][g];
             const v = partner[c][p].A + cross;
             if (v > best) { best = v; p0 = p; }
@@ -214,6 +224,23 @@ function gsSetLabel(set) {
 function gsUpdateUI() {
     const P = gsPool();
 
+    // 子のオーラと、相方に使える血統
+    document.querySelectorAll('#gs-aura-btns .gs-aura-btn').forEach(el => el.classList.toggle('active', el.dataset.aura === gsAura));
+    const partnerIds = gsAuraMonsters(gsAura);
+    const auraLabel = document.getElementById('gs-aura-label');
+    if (auraLabel) {
+        auraLabel.innerText = gsAura
+            ? `${gsAura}オーラの血統 ${partnerIds.length}体（相方の親・祖父母の候補）`
+            : 'オーラ指定なし（相方は全血統から選びます）';
+    }
+    const auraIcons = document.getElementById('gs-aura-icons');
+    if (auraIcons) {
+        auraIcons.style.display = gsAura ? '' : 'none';
+        auraIcons.innerHTML = partnerIds.length
+            ? partnerIds.map(id => gsImg(id, 'owned-icon')).join('')
+            : '<span class="owned-none">なし（データタブの血統データでオーラを設定してください）</span>';
+    }
+
     // 所持ノーブル (高潔探索と共通)
     const countEl = document.getElementById('gs-owned-count');
     if (countEl) countEl.innerText = `所持 ${P.owned.length}体 / 未所持 ${P.unowned.size}体`;
@@ -231,19 +258,10 @@ function gsUpdateUI() {
     if (unownedLabel) {
         unownedLabel.innerText = P.mode === 'rental'
             ? '未所持（汎用セットの祖父母のレンタル候補）'
-            : P.mode === 'owned'
-                ? '未所持（レンタルを使用しないため探索に使いません）'
-                : '未所持（所持状況を考慮しないので探索に使います）';
+            : '未所持（レンタルを使用しないため探索に使いません）';
     }
-    const useOwnBox = document.getElementById('gs-use-ownership');
-    if (useOwnBox) useOwnBox.checked = gsUseOwnership;
     const rentalBox = document.getElementById('gs-use-rental');
-    if (rentalBox) {
-        rentalBox.checked = P.useRental;
-        rentalBox.disabled = !gsUseOwnership;
-    }
-    const rentalRow = document.getElementById('gs-use-rental-row');
-    if (rentalRow) rentalRow.classList.toggle('gs-disabled', !gsUseOwnership);
+    if (rentalBox) rentalBox.checked = P.useRental;
 
     const partnerBox = document.getElementById('gs-partner-noble');
     if (partnerBox) partnerBox.checked = gsPartnerNoble;
@@ -251,16 +269,17 @@ function gsUpdateUI() {
     const sortSel = document.getElementById('gs-sort');
     if (sortSel) sortSel.value = gsSort;
 
-    const K = (searchChildren.gs || new Set()).size;
     const spaceEl = document.getElementById('gs-search-space');
     if (spaceEl) {
         const count = gsBuildSets(P).length;
         if (P.nobles.length === 0) {
             spaceEl.innerText = 'ノーブルがいません（データタブの血統データで設定してください）';
-        } else if (gsUseOwnership && P.owned.length === 0) {
+        } else if (P.owned.length === 0) {
             spaceEl.innerText = '所持ノーブルを設定すると探索できます';
+        } else if (partnerIds.length === 0) {
+            spaceEl.innerText = `${gsAura}オーラの血統がいません（データタブの血統データで設定してください）`;
         } else {
-            spaceEl.innerText = `汎用セット候補 ${count.toLocaleString()}通り × 子 ${K}体`;
+            spaceEl.innerText = `汎用セット候補 ${count.toLocaleString()}通り × 子 全血統${MONSTER_NAMES.length}体`;
         }
     }
 }
@@ -286,40 +305,40 @@ function gsSetPartnerNoble(checked) {
     gsUpdateUI();
 }
 
-function gsSetUseOwnership(checked) {
-    gsUseOwnership = !!checked;
+function gsSetAura(aura) {
+    if (aura !== '' && !GS_AURAS.includes(aura)) return;
+    gsAura = aura;
     gsSave();
     gsUpdateUI();
 }
 
-// 子と、この画面の設定を初期値に戻す (所持状況・レンタル設定は高潔探索と共通なので変えない)
+// この画面の設定を初期値に戻す (所持状況・レンタル設定は高潔探索と共通なので変えない)
 function gsReset() {
-    searchChildren.gs = new Set(MONSTER_NAMES.map((_, i) => i));
-    gsUseOwnership = true;
+    gsAura = '';
     gsPartnerNoble = true;
     gsSide = 'either';
     gsSort = 'maxLoss';
     gsLastResult = null;
     document.getElementById('gs-results').innerHTML = '';
     gsSave();
-    updateSearchChildUI('gs');
     gsUpdateUI();
 }
 
 // --- 実行 ---
 function runGenericSearch() {
-    const children = Array.from(searchChildren.gs || []).sort((a, b) => a - b);
+    const children = MONSTER_NAMES.map((_, i) => i); // 子は全血統で固定
     const P = gsPool();
-    if (children.length === 0) {
-        alert('育成モンスター(子)を選択してください');
-        return;
-    }
+    const partnerIds = gsAuraMonsters(gsAura);
     if (P.nobles.length === 0) {
         alert('ノーブルがいません。\nデータタブ「血統データ」のノーブル列で設定してください。');
         return;
     }
-    if (gsUseOwnership && P.owned.length === 0) {
-        alert('所持ノーブルが設定されていません。\n「設定を開く」から所持しているノーブルを選ぶか、「所持状況を考慮する」をオフにしてください。');
+    if (P.owned.length === 0) {
+        alert('所持ノーブルが設定されていません。\n「設定を開く」から所持しているノーブルを選んでください。');
+        return;
+    }
+    if (partnerIds.length === 0) {
+        alert(`${gsAura}オーラの血統がいません。\nデータタブ「血統データ」の${gsAura}列で設定してください。`);
         return;
     }
     if (gsBuildSets(P).length === 0) {
@@ -327,11 +346,10 @@ function runGenericSearch() {
         return;
     }
     const t0 = performance.now();
-    const r = gsCompute(children, P, gsPartnerNoble, gsSide);
+    const r = gsCompute(children, P, gsPartnerNoble, gsSide, partnerIds);
     gsLastResult = {
-        ...r, children, pool: P, partnerNoble: gsPartnerNoble, side: gsSide,
-        // 未所持のモンスターを結果で示す (所持状況が未設定のときは示さない)
-        marked: P.owned.length > 0 ? new Set(P.unowned) : null,
+        ...r, children, pool: P, partnerNoble: gsPartnerNoble, side: gsSide, aura: gsAura,
+        marked: new Set(P.unowned), // 未所持 (レンタル) のノーブルを結果で示す
         elapsed: performance.now() - t0, selected: null
     };
     gsShowAll = false;
@@ -344,21 +362,25 @@ function gsSortedRows() {
 }
 
 function gsMarkNote(R) {
-    if (!R.marked || R.marked.size === 0) return '';
-    if (R.pool.mode === 'rental') return 'オレンジは未所持（レンタル）のノーブルです。';
-    if (R.pool.mode === 'ignore') return 'オレンジは未所持のノーブルです（所持状況を考慮しない設定のため含まれています）。';
-    return '';
+    if (!R.marked || R.marked.size === 0 || R.pool.mode !== 'rental') return '';
+    return 'オレンジは未所持（レンタル）のノーブルです。';
+}
+
+// 相方の条件の説明
+function gsPartnerText(R) {
+    const from = R.aura ? `${R.aura}オーラ` : '全血統';
+    return R.partnerNoble
+        ? `親と祖父母1体は${from}、祖父母のもう1体はノーブル`
+        : `親と祖父母は${from}`;
 }
 
 function gsRenderResults() {
     const R = gsLastResult;
     const container = document.getElementById('gs-results');
-    const K = R.children.length;
-    const childText = K === MONSTER_NAMES.length ? `全血統 ${K}体` : `${K}体`;
     container.innerHTML = `
         <div class="search-status">汎用セット ${R.setCount.toLocaleString()}通りを全探索しました（${(R.elapsed / 1000).toFixed(2)}秒）</div>
         <div class="gs-conditions">
-            子: ${childText} ／ 汎用セット: ${GS_MODE_LABELS[R.pool.mode]} ／ 置く側: ${GS_SIDE_LABELS[R.side]} ／ 相方の祖父母: ${R.partnerNoble ? '1体はノーブル' : '自由'}
+            子: 全血統 ${R.children.length}体（${gsAuraText(R.aura)}） ／ 汎用セット: ${GS_MODE_LABELS[R.pool.mode]} ／ 置く側: ${GS_SIDE_LABELS[R.side]} ／ 相方: ${gsPartnerText(R)}
         </div>
         <div class="gs-note">値は秘伝・ノーブル加算なしの相性値です。下がり幅は、同じ条件の中でその子に合わせて汎用セットを作り分けた場合の最高値との差です。${gsMarkNote(R)}行をタップすると子ごとの内訳を表示します。</div>
         <div id="gs-ranking"></div>`;
@@ -453,13 +475,10 @@ function gsRenderDetail() {
                 </tbody>
             </table>
             </div>
-            <div class="gs-note">相方の所持状況は考慮していません。「適用」で、汎用セットと最適な相方の組合せを秘伝・ノーブルなしでTyrantに入れます。</div>
+            <div class="gs-note">最適な相方は、${gsPartnerText(R)}から選んでいます${R.partnerNoble ? '（相方の祖父母は、左がノーブル枠・右がオーラ枠。ノーブル枠のオーラ・所持状況は問いません）' : ''}。「適用」で、汎用セットと最適な相方の組合せを秘伝・ノーブルなしでTyrantに入れます。</div>
         </div>`;
 }
 
 // --- 初期化 ---
 gsLoad();
-document.addEventListener('DOMContentLoaded', () => {
-    updateSearchChildUI('gs');
-    gsUpdateUI();
-});
+document.addEventListener('DOMContentLoaded', gsUpdateUI);

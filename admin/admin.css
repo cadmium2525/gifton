@@ -46,9 +46,24 @@
     font-weight: bold;
 }
 
-/* 所持状況を考慮しないときのレンタル設定 */
-.gs-disabled {
-    opacity: 0.4;
+/* 子のオーラ (1色) */
+.gs-aura-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 6px 0 4px;
+}
+
+.gs-aura-btn {
+    opacity: 0.45;
+    border: 1px solid rgba(255, 255, 255, 0.3); /* 黒が背景に溶けないように */
+}
+
+.gs-aura-btn.active,
+.gs-aura-btn.active:hover {
+    opacity: 1;
+    outline: 2px solid #fff;
+    outline-offset: 1px;
 }
 
 .gs-sort-line {
